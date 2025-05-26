@@ -1,7 +1,7 @@
 
 import type { Medicine, Order as AppOrderType, CartItem, ShippingDetails } from '@/types';
 import prisma from '@/lib/db';
-import type { OrderStatus as PrismaOrderStatus, User } from '@prisma/client';
+import type { OrderStatus as PrismaOrderStatus, User, Prisma } from '@prisma/client';
 
 // --- User Functions ---
 export async function findUserByEmailOrCreate(email: string): Promise<User | null> {
@@ -26,12 +26,12 @@ export async function findUserByEmailOrCreate(email: string): Promise<User | nul
 // --- Medicine Functions (using Prisma) ---
 export async function getMedicines(searchTerm?: string): Promise<Medicine[]> {
   try {
-    const whereClause: any = {};
-    if (searchTerm) {
+    const whereClause: Prisma.MedicineWhereInput = {};
+    if (searchTerm && searchTerm.trim() !== "") {
       whereClause.OR = [
-        { name: { contains: searchTerm, mode: 'insensitive' } },
-        { description: { contains: searchTerm, mode: 'insensitive' } },
-        { manufacturer: { contains: searchTerm, mode: 'insensitive' } },
+        { name: { contains: searchTerm /*, mode: 'insensitive' // MySQL collation dependent */ } },
+        { description: { contains: searchTerm /*, mode: 'insensitive' */ } },
+        { manufacturer: { contains: searchTerm /*, mode: 'insensitive' */ } },
       ];
     }
 
@@ -41,6 +41,8 @@ export async function getMedicines(searchTerm?: string): Promise<Medicine[]> {
     });
     return medicinesFromDb.map(med => ({
       ...med,
+      // Ensure price is a number if your schema defines it as Decimal
+      price: Number(med.price),
     }));
   } catch (error) {
     console.error("Database Error: Failed to fetch medicines:", error);
@@ -56,7 +58,10 @@ export async function getMedicineById(id: string): Promise<Medicine | undefined>
     if (!medicineFromDb) {
       return undefined;
     }
-    return { ...medicineFromDb };
+    return { 
+      ...medicineFromDb,
+      price: Number(medicineFromDb.price),
+     };
   } catch (error) {
     console.error(`Database Error: Failed to fetch medicine with ID ${id}:`, error);
     return undefined;
@@ -64,13 +69,14 @@ export async function getMedicineById(id: string): Promise<Medicine | undefined>
 }
 
 // --- Order Functions (using Prisma) ---
+// Helper to map Prisma Order to your AppOrderType
 function mapPrismaOrderToAppOrderType(prismaOrder: any): AppOrderType {
-  if (!prismaOrder) return null as unknown as AppOrderType;
+  if (!prismaOrder) return null as unknown as AppOrderType; // Should not happen if called with valid data
   return {
     id: prismaOrder.id,
     orderDate: prismaOrder.orderDate.toISOString(),
-    status: prismaOrder.status as AppOrderType['status'],
-    totalAmount: prismaOrder.totalAmount,
+    status: prismaOrder.status as AppOrderType['status'], // Make sure PrismaOrderStatus matches AppOrderType status values
+    totalAmount: Number(prismaOrder.totalAmount),
     shippingDetails: {
       name: prismaOrder.shippingName,
       phone: prismaOrder.shippingPhone,
@@ -83,26 +89,30 @@ function mapPrismaOrderToAppOrderType(prismaOrder: any): AppOrderType {
     items: prismaOrder.items.map((orderItem: any) => ({
       id: orderItem.medicine.id,
       name: orderItem.medicine.name,
-      price: orderItem.price,
+      price: Number(orderItem.price), // Price at time of purchase
       manufacturer: orderItem.medicine.manufacturer,
       description: orderItem.medicine.description,
       imageUrl: orderItem.medicine.imageUrl,
-      stock: orderItem.medicine.stock,
+      stock: orderItem.medicine.stock, // Current stock
       quantity: orderItem.quantity,
     })),
   };
 }
 
+
 export async function createOrderInDb(
   cartItems: CartItem[],
   shippingDetails: ShippingDetails,
-  userId?: string | null // Add userId parameter
+  userId?: string | null
 ): Promise<AppOrderType | null> {
   const totalAmount = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   try {
     const createdPrismaOrderWithDetails = await prisma.$transaction(async (tx) => {
-      const orderData: any = {
+      const orderData: Prisma.OrderCreateInput = {
+        orderDate: new Date(),
+        status: 'Pending' as PrismaOrderStatus,
+        totalAmount: totalAmount,
         shippingName: shippingDetails.name,
         shippingPhone: shippingDetails.phone,
         shippingEmail: shippingDetails.email,
@@ -110,12 +120,9 @@ export async function createOrderInDb(
         shippingCity: shippingDetails.city,
         shippingState: shippingDetails.state,
         shippingPinCode: shippingDetails.pinCode,
-        totalAmount: totalAmount,
-        orderDate: new Date(),
-        status: 'Pending' as PrismaOrderStatus,
       };
       if (userId) {
-        orderData.userId = userId;
+        orderData.user = { connect: { id: userId } };
       }
 
       const order = await tx.order.create({ data: orderData });
@@ -124,13 +131,14 @@ export async function createOrderInDb(
         orderId: order.id,
         medicineId: item.id,
         quantity: item.quantity,
-        price: item.price,
+        price: item.price, // Price at the time of purchase
       }));
 
       await tx.orderItem.createMany({
         data: orderItemsData,
       });
 
+      // Fetch the order again to include relations for mapping
       return tx.order.findUnique({
         where: { id: order.id },
         include: {
@@ -142,27 +150,38 @@ export async function createOrderInDb(
         },
       });
     });
-
-    if (!createdPrismaOrderWithDetails) {
-      console.error("Transaction failed or order not found after creation.");
-      return null;
-    }
+    
+    if (!createdPrismaOrderWithDetails) return null;
     return mapPrismaOrderToAppOrderType(createdPrismaOrderWithDetails);
+
   } catch (error) {
     console.error("Database Error: Failed to create order in DB:", error);
     return null;
   }
 }
 
-export async function getOrderHistory(userId?: string): Promise<AppOrderType[]> {
+export async function getOrderHistory(userId: string, searchTerm?: string): Promise<AppOrderType[]> {
   try {
-    const whereClause: any = {};
-    if (userId) {
-      whereClause.userId = userId;
-    } else {
-      // If no userId is provided, maybe return no orders or handle as an error
-      // For this simple implementation, if no userId, it means user is not logged in, so no orders.
-      return [];
+    const whereClause: Prisma.OrderWhereInput = { userId };
+
+    if (searchTerm && searchTerm.trim() !== "") {
+      const term = searchTerm.trim();
+      whereClause.OR = [
+        { id: { contains: term /*, mode: 'insensitive' */ } },
+        { shippingName: { contains: term /*, mode: 'insensitive' */ } },
+        { shippingEmail: { contains: term /*, mode: 'insensitive' */ } },
+        {
+          items: {
+            some: {
+              medicine: {
+                name: {
+                  contains: term /*, mode: 'insensitive' */,
+                },
+              },
+            },
+          },
+        },
+      ];
     }
 
     const ordersFromDb = await prisma.order.findMany({
@@ -180,10 +199,11 @@ export async function getOrderHistory(userId?: string): Promise<AppOrderType[]> 
     });
     return ordersFromDb.map(mapPrismaOrderToAppOrderType);
   } catch (error) {
-    console.error("Database Error: Failed to fetch order history:", error);
+    console.error(`Database Error: Failed to fetch order history for user ${userId}:`, error);
     return [];
   }
 }
+
 
 export async function getOrderById(orderId: string): Promise<AppOrderType | undefined> {
   try {
@@ -213,7 +233,7 @@ export async function updateOrderStatusInDb(orderId: string, newStatus: AppOrder
     const updatedPrismaOrder = await prisma.order.update({
       where: { id: orderId },
       data: {
-        status: newStatus as PrismaOrderStatus,
+        status: newStatus as PrismaOrderStatus, // Ensure AppOrderType['status'] is compatible with PrismaOrderStatus
       },
       include: {
         items: {

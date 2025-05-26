@@ -6,9 +6,9 @@ import type { User } from "@prisma/client";
 import { z } from "zod";
 import {
   createOrderInDb,
-  updateOrderStatusInDb,
+  updateOrderStatusInDb, // Renamed from updateOrderStatus for clarity
   findUserByEmailOrCreate,
-  getOrderHistory as getOrderHistoryFromDb
+  getOrderHistory as getOrderHistoryFromDb // Renamed for clarity
 } from "./data";
 import { healthChecker as callHealthCheckerAI } from "@/ai/flows/health-checker";
 
@@ -45,7 +45,7 @@ type ValidatedShippingDetails = z.infer<typeof ShippingDetailsSchema>;
 export async function placeOrderAction(
   cartItems: CartItem[],
   formData: FormData,
-  userId?: string | null // Added userId parameter
+  userId?: string | null
 ): Promise<{ success: boolean; order?: AppOrderType; errors?: z.ZodIssue[] }> {
   const rawFormData = Object.fromEntries(formData.entries());
   const validationResult = ShippingDetailsSchema.safeParse(rawFormData);
@@ -61,7 +61,7 @@ export async function placeOrderAction(
   const shippingDetails: ValidatedShippingDetails = validationResult.data;
 
   try {
-    const orderFromDb = await createOrderInDb(cartItems, shippingDetails, userId); // Pass userId
+    const orderFromDb = await createOrderInDb(cartItems, shippingDetails, userId); 
 
     if (!orderFromDb) {
       return { success: false, errors: [{ path: ["database"], message: "Could not save order to the database.", code: "custom" }] };
@@ -100,12 +100,12 @@ export async function updateOrderStatusAction(
   }
 }
 
-export async function getUserOrdersAction(userId: string): Promise<{ success: boolean; orders?: AppOrderType[]; error?: string }> {
+export async function getUserOrdersAction(userId: string, searchTerm?: string): Promise<{ success: boolean; orders?: AppOrderType[]; error?: string }> {
   if (!userId) {
     return { success: false, error: "User ID is required." };
   }
   try {
-    const orders = await getOrderHistoryFromDb(userId);
+    const orders = await getOrderHistoryFromDb(userId, searchTerm); // Pass searchTerm
     return { success: true, orders };
   } catch (error) {
     console.error(`Error fetching orders for user ${userId}:`, error);
