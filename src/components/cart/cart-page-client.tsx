@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCart } from '@/contexts/cart-context';
@@ -38,7 +39,7 @@ export function CartPageClient() {
         <CardContent className="space-y-2">
           <div className="flex justify-between">
             <span>Subtotal ({itemCount} items)</span>
-            <span>${totalPrice.toFixed(2)}</span>
+            <span>₹{totalPrice.toFixed(2)}</span>
           </div>
           <div className="flex justify-between">
             <span>Shipping</span>
@@ -47,7 +48,7 @@ export function CartPageClient() {
           <hr className="my-2"/>
           <div className="flex justify-between font-bold text-lg">
             <span>Total</span>
-            <span>${totalPrice.toFixed(2)}</span>
+            <span>₹{totalPrice.toFixed(2)}</span>
           </div>
         </CardContent>
         <CardFooter>

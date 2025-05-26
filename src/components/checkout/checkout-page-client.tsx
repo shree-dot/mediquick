@@ -228,13 +228,13 @@ export function CheckoutPageClient() {
                 <p className="font-medium">{item.name}</p>
                 <p className="text-xs text-muted-foreground">Qty: {item.quantity}</p>
               </div>
-              <span>${(item.price * item.quantity).toFixed(2)}</span>
+              <span>₹{(item.price * item.quantity).toFixed(2)}</span>
             </div>
           ))}
           <hr className="my-2" />
           <div className="flex justify-between font-semibold text-lg">
             <span>Total</span>
-            <span>${totalPrice.toFixed(2)}</span>
+            <span>₹{totalPrice.toFixed(2)}</span>
           </div>
         </CardContent>
          <CardFooter>

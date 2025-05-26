@@ -4,9 +4,9 @@
 import type { Order } from '@/types';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Package, CalendarDays, Receipt, DollarSign, Pencil } from 'lucide-react';
+import { Package, CalendarDays, Receipt, Pencil } from 'lucide-react'; // Removed DollarSign
 import Image from 'next/image';
-import { Button } from '@/components/ui/button'; // Added for potential future use
+import { Button } from '@/components/ui/button'; 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { updateOrderStatus } from '@/lib/data';
 import { toast } from '@/hooks/use-toast';
@@ -99,8 +99,7 @@ export function OrderSummaryCard({ order, onStatusChange }: OrderSummaryCardProp
       </CardContent>
       <CardFooter className="p-4 border-t flex flex-col sm:flex-row justify-between items-center gap-3">
         <div className="flex items-center text-lg font-bold text-primary">
-          <DollarSign className="mr-1 h-5 w-5" />
-          {order.totalAmount.toFixed(2)}
+          ₹{order.totalAmount.toFixed(2)}
            <span className="text-xs text-muted-foreground font-normal ml-2">({order.items.length} item(s))</span>
         </div>
         <div className="flex items-center gap-2">

@@ -1,3 +1,4 @@
+
 "use client";
 
 import type { CartItem } from '@/types';
@@ -46,7 +47,7 @@ export function CartItemCard({ item }: CartItemCardProps) {
       </div>
       <div className="flex-grow">
         <h3 className="font-semibold text-card-foreground">{item.name}</h3>
-        <p className="text-sm text-muted-foreground">Unit Price: ${item.price.toFixed(2)}</p>
+        <p className="text-sm text-muted-foreground">Unit Price: ₹{item.price.toFixed(2)}</p>
         <p className="text-sm text-muted-foreground">In Stock: {item.stock}</p>
       </div>
       <div className="flex items-center space-x-2 shrink-0">
@@ -66,7 +67,7 @@ export function CartItemCard({ item }: CartItemCardProps) {
           <PlusIcon className="h-4 w-4" />
         </Button>
       </div>
-      <p className="font-semibold w-24 text-right text-card-foreground">${(item.price * item.quantity).toFixed(2)}</p>
+      <p className="font-semibold w-24 text-right text-card-foreground">₹{(item.price * item.quantity).toFixed(2)}</p>
       <Button variant="ghost" size="icon" onClick={handleRemoveItem} aria-label="Remove item">
         <XIcon className="h-5 w-5 text-destructive" />
       </Button>

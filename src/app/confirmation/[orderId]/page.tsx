@@ -18,9 +18,9 @@ function OrderItemSummary({ item }: { item: Order['items'][0] }) {
     <div className="flex justify-between items-start py-2 border-b last:border-b-0">
       <div>
         <p className="font-medium">{item.name}</p>
-        <p className="text-xs text-muted-foreground">Qty: {item.quantity} &bull; Price: ${item.price.toFixed(2)}</p>
+        <p className="text-xs text-muted-foreground">Qty: {item.quantity} &bull; Price: ₹{item.price.toFixed(2)}</p>
       </div>
-      <p className="font-semibold">${(item.price * item.quantity).toFixed(2)}</p>
+      <p className="font-semibold">₹{(item.price * item.quantity).toFixed(2)}</p>
     </div>
   );
 }
@@ -104,7 +104,7 @@ export default function ConfirmationPage({ params }: ConfirmationPageProps) {
           </div>
 
           <div className="text-right mt-4">
-            <p className="text-lg font-bold">Total Amount: <span className="text-primary">${order.totalAmount.toFixed(2)}</span></p>
+            <p className="text-lg font-bold">Total Amount: <span className="text-primary">₹{order.totalAmount.toFixed(2)}</span></p>
           </div>
         </CardContent>
         <CardFooter className="flex flex-col sm:flex-row justify-between items-center p-6 bg-muted/30 rounded-b-lg gap-4">

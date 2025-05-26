@@ -1,3 +1,4 @@
+
 "use client";
 
 import Image from 'next/image';
@@ -6,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { useCart } from '@/contexts/cart-context';
 import { toast } from "@/hooks/use-toast";
-import { ShoppingCartIcon, DollarSignIcon, PackageIcon, InfoIcon } from 'lucide-react';
+import { ShoppingCartIcon, PackageIcon, InfoIcon } from 'lucide-react'; // Removed DollarSignIcon
 
 interface MedicineCardProps {
   medicine: Medicine;
@@ -47,7 +48,7 @@ export function MedicineCard({ medicine }: MedicineCardProps) {
           {medicine.description}
         </p>
         <div className="flex items-center text-lg font-bold text-primary">
-          <DollarSignIcon className="h-5 w-5 mr-1" /> {medicine.price.toFixed(2)}
+          ₹{medicine.price.toFixed(2)}
         </div>
       </CardContent>
       <CardFooter className="p-4 border-t">
