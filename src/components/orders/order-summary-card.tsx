@@ -1,17 +1,25 @@
+
+"use client";
+
 import type { Order } from '@/types';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Package, CalendarDays, Receipt, DollarSign, InfoIcon } from 'lucide-react';
+import { Package, CalendarDays, Receipt, DollarSign, Pencil } from 'lucide-react';
 import Image from 'next/image';
+import { Button } from '@/components/ui/button'; // Added for potential future use
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { updateOrderStatus } from '@/lib/data';
+import { toast } from '@/hooks/use-toast';
 
 interface OrderSummaryCardProps {
   order: Order;
+  onStatusChange: (updatedOrder: Order) => void; // Callback to update parent state
 }
 
-export function OrderSummaryCard({ order }: OrderSummaryCardProps) {
+export function OrderSummaryCard({ order, onStatusChange }: OrderSummaryCardProps) {
   const getStatusVariant = (status: Order['status']): "default" | "secondary" | "destructive" | "outline" => {
     switch (status) {
-      case 'Delivered': return 'default'; // 'default' uses primary color, which might be too strong. 'outline' with green text could be better. For now, using default for success.
+      case 'Delivered': return 'default';
       case 'Shipped': return 'secondary';
       case 'Pending': return 'outline';
       case 'Cancelled': return 'destructive';
@@ -29,6 +37,27 @@ export function OrderSummaryCard({ order }: OrderSummaryCardProps) {
     }
   }
 
+  const handleStatusUpdate = async (newStatus: Order['status']) => {
+    if (newStatus === order.status) return;
+
+    const updatedOrder = await updateOrderStatus(order.id, newStatus);
+    if (updatedOrder) {
+      onStatusChange(updatedOrder); // Notify parent component
+      toast({
+        title: "Status Updated",
+        description: `Order ${order.id} status changed to ${newStatus}.`,
+        variant: "default",
+      });
+    } else {
+      toast({
+        title: "Update Failed",
+        description: `Could not update status for order ${order.id}.`,
+        variant: "destructive",
+      });
+    }
+  };
+
+  const availableStatuses: Order['status'][] = ['Pending', 'Shipped', 'Delivered', 'Cancelled'];
 
   return (
     <Card className="shadow-md hover:shadow-lg transition-shadow duration-300 rounded-lg">
@@ -68,13 +97,27 @@ export function OrderSummaryCard({ order }: OrderSummaryCardProps) {
           Shipped to: {order.shippingDetails.name}, {order.shippingDetails.city}
         </div>
       </CardContent>
-      <CardFooter className="p-4 border-t flex justify-between items-center">
+      <CardFooter className="p-4 border-t flex flex-col sm:flex-row justify-between items-center gap-3">
         <div className="flex items-center text-lg font-bold text-primary">
           <DollarSign className="mr-1 h-5 w-5" />
           {order.totalAmount.toFixed(2)}
+           <span className="text-xs text-muted-foreground font-normal ml-2">({order.items.length} item(s))</span>
         </div>
-        {/* <Button variant="outline" size="sm">View Details</Button> Potentially link to a detailed order page */}
-         <p className="text-xs text-muted-foreground">{order.items.length} item(s)</p>
+        <div className="flex items-center gap-2">
+          <Pencil className="h-4 w-4 text-muted-foreground" />
+          <Select value={order.status} onValueChange={(newStatus) => handleStatusUpdate(newStatus as Order['status'])}>
+            <SelectTrigger className="w-[150px] h-9 text-xs">
+              <SelectValue placeholder="Update status" />
+            </SelectTrigger>
+            <SelectContent>
+              {availableStatuses.map(status => (
+                <SelectItem key={status} value={status} className="text-xs">
+                  {status}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </CardFooter>
     </Card>
   );

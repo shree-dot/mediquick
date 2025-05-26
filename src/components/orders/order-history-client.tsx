@@ -1,3 +1,4 @@
+
 "use client";
 
 import type { Order } from '@/types';
@@ -16,11 +17,20 @@ export function OrderHistoryClient() {
     async function fetchOrders() {
       setLoading(true);
       const fetchedOrders = await getOrderHistory();
+      // Sort orders by date descending (newest first)
+      fetchedOrders.sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime());
       setOrders(fetchedOrders);
       setLoading(false);
     }
     fetchOrders();
   }, []);
+
+  const handleOrderStatusUpdate = (updatedOrder: Order) => {
+    setOrders(prevOrders =>
+      prevOrders.map(o => (o.id === updatedOrder.id ? updatedOrder : o))
+                .sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime()) // Re-sort after update
+    );
+  };
 
   if (loading) {
     return (
@@ -49,7 +59,11 @@ export function OrderHistoryClient() {
       <h1 className="text-3xl font-bold">Your Order History</h1>
       <div className="space-y-6">
         {orders.map(order => (
-          <OrderSummaryCard key={order.id} order={order} />
+          <OrderSummaryCard 
+            key={order.id} 
+            order={order} 
+            onStatusChange={handleOrderStatusUpdate} 
+          />
         ))}
       </div>
     </div>
