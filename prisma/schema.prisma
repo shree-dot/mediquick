@@ -11,52 +11,57 @@ datasource db {
 }
 
 model Medicine {
-  id              String      @id @default(cuid())
-  name            String
-  price           Float
-  manufacturer    String
-  description     String
-  imageUrl        String
-  stock           Int
-  orderItems      OrderItem[]
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  id            String    @id @default(cuid())
+  name          String
+  price         Float
+  manufacturer  String
+  description   String    @db.Text // Use Text for potentially longer descriptions
+  imageUrl      String
+  stock         Int
+  orderItems    OrderItem[] // Relation: A medicine can be in many order items
 }
 
 model Order {
-  id                String      @id @default(cuid())
-  // Shipping Details - flattened into the order model for simplicity
-  shippingName      String
-  shippingPhone     String
-  shippingEmail     String
-  shippingAddress   String
-  shippingCity      String
-  shippingState     String
-  shippingPinCode   String
-  totalAmount       Float
-  orderDate         DateTime    @default(now())
-  status            OrderStatus @default(PENDING)
-  items             OrderItem[]
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
+  id              String    @id @default(cuid())
+  orderDate       DateTime  @default(now())
+  status          OrderStatus @default(Pending)
+  totalAmount     Float
+
+  // Shipping Details - embedded directly for simplicity
+  shippingName    String
+  shippingPhone   String
+  shippingEmail   String
+  shippingAddress String
+  shippingCity    String
+  shippingState   String
+  shippingPinCode String
+
+  items           OrderItem[] // Relation: An order has many items
 }
 
 model OrderItem {
-  id              String   @id @default(cuid())
-  quantity        Int
-  priceAtPurchase Float // Store the price at the time of purchase
-  orderId         String
-  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  medicineId      String
-  medicine        Medicine @relation(fields: [medicineId], references: [id])
-  createdAt       DateTime @default(now())
+  id          String   @id @default(cuid()) // Unique ID for each order item entry
+  quantity    Int
+  price       Float    // Price of the medicine at the time of purchase
 
-  @@unique([orderId, medicineId]) // Ensure a medicine appears only once per order
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade) // if Order deleted, items are deleted
+
+  medicineId  String
+  medicine    Medicine @relation(fields: [medicineId], references: [id]) // onDelete: Restrict (default) - prevent deleting medicine if in an order
+
+  @@index([orderId])
+  @@index([medicineId])
+  // If you want to ensure that a specific medicine appears only once per order,
+  // you could add a composite unique constraint:
+  // @@unique([orderId, medicineId])
+  // However, this depends on how you handle cart additions (e.g., incrementing quantity vs. new line item).
+  // For now, allowing multiple lines for the same medicine (if cart logic permits) is fine.
 }
 
 enum OrderStatus {
-  PENDING
-  SHIPPED
-  DELIVERED
-  CANCELLED
+  Pending
+  Shipped
+  Delivered
+  Cancelled
 }
