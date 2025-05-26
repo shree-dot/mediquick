@@ -1,3 +1,4 @@
+
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -9,9 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCart } from "@/contexts/cart-context";
 import { placeOrderAction } from "@/lib/actions";
+import { saveOrder } from "@/lib/data"; // Import the client-side saveOrder function
 import { toast } from "@/hooks/use-toast";
 import { useRouter } from "next/navigation";
-import type { ShippingDetails } from "@/types";
+import type { ShippingDetails, Order } from "@/types"; // Import Order type
 import { Loader2 } from "lucide-react";
 import React from "react";
 
@@ -64,39 +66,35 @@ export function CheckoutPageClient() {
     const result = await placeOrderAction(cartState.items, formData);
     setIsSubmitting(false);
 
-    if (result.success && result.orderId) {
+    if (result.success && result.order) {
+      saveOrder(result.order); // Save the order to localStorage client-side
       toast({
         title: "Order Placed Successfully!",
-        description: `Your order ID is ${result.orderId}.`,
+        description: `Your order ID is ${result.order.id}.`,
         variant: "default",
       });
       cartDispatch({ type: 'CLEAR_CART' });
-      router.push(`/confirmation/${result.orderId}`);
+      router.push(`/confirmation/${result.order.id}`);
     } else {
       if (result.errors) {
         result.errors.forEach(err => {
-          // Set form error for specific fields if path is available
           if (err.path && err.path.length > 0) {
              form.setError(err.path[0] as keyof ShippingFormValues, { message: err.message });
-          } else { // General error
+          } else { 
              toast({ title: "Order Failed", description: err.message, variant: "destructive" });
           }
         });
       } else {
         toast({
           title: "Order Failed",
-          description: "An unexpected error occurred. Please try again.",
+          description: result.order ? "Failed to save order locally." : "An unexpected error occurred. Please try again.",
           variant: "destructive",
         });
       }
     }
   }
 
-  if (itemCount === 0 && !isSubmitting) { // Check !isSubmitting to avoid flicker after order placed
-     // This is a fallback, ideally user shouldn't reach here with empty cart.
-     // Handled by router.push after successful order.
-     // On initial load, if cart is empty, redirect or show message.
-     // For now, just showing message. Consider redirect in useEffect if needed.
+  if (itemCount === 0 && !isSubmitting) {
     return (
         <div className="text-center py-12">
             <h2 className="text-2xl font-semibold mb-4">Your Cart is Empty</h2>

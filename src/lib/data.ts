@@ -1,3 +1,4 @@
+
 import type { Medicine, Order, CartItem, ShippingDetails } from '@/types';
 
 export const mockMedicines: Medicine[] = [
@@ -76,10 +77,40 @@ export async function getMedicineById(id: string): Promise<Medicine | undefined>
   });
 }
 
-
-// Simulate fetching order history (client-side storage or server-side)
 const MOCK_ORDERS_STORAGE_KEY = 'mediQuickMockOrders';
 
+// Generates an order object - to be called server-side or client-side
+export function generateOrderObject(items: CartItem[], shippingDetails: ShippingDetails): Order {
+  const totalAmount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const newOrder: Order = {
+    id: `MQ${Date.now()}`,
+    items,
+    shippingDetails,
+    totalAmount,
+    orderDate: new Date().toISOString(),
+    status: 'Pending',
+  };
+  return newOrder;
+}
+
+// Saves an order to localStorage - MUST be called client-side
+export function saveOrder(order: Order): void {
+  if (typeof window !== 'undefined') {
+    try {
+      const existingOrders = localStorage.getItem(MOCK_ORDERS_STORAGE_KEY);
+      const orders: Order[] = existingOrders ? JSON.parse(existingOrders) : [];
+      orders.unshift(order); // Add to the beginning
+      localStorage.setItem(MOCK_ORDERS_STORAGE_KEY, JSON.stringify(orders));
+    } catch (error) {
+      console.error("Failed to save order to localStorage:", error);
+      // Handle error as appropriate for your application
+    }
+  } else {
+    console.warn("Attempted to save order to localStorage in a non-browser environment.");
+  }
+}
+
+// Fetches order history from localStorage - MUST be called client-side
 export async function getOrderHistory(): Promise<Order[]> {
   return new Promise((resolve) => {
     setTimeout(() => {
@@ -87,42 +118,17 @@ export async function getOrderHistory(): Promise<Order[]> {
         const storedOrders = localStorage.getItem(MOCK_ORDERS_STORAGE_KEY);
         resolve(storedOrders ? JSON.parse(storedOrders) : []);
       } else {
-        resolve([]); // Return empty array if not in browser (e.g. during SSR build)
+        resolve([]); 
       }
     }, 500);
   });
 }
 
+// Fetches a single order by ID from localStorage - MUST be called client-side
 export async function getOrderById(orderId: string): Promise<Order | undefined> {
     return new Promise(async (resolve) => {
-        const orders = await getOrderHistory();
+        const orders = await getOrderHistory(); // getOrderHistory is already guarded
         const order = orders.find(o => o.id === orderId);
         resolve(order);
     });
-}
-
-
-// Simulate submitting an order
-export async function submitOrder(items: CartItem[], shippingDetails: ShippingDetails): Promise<Order> {
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      const totalAmount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-      const newOrder: Order = {
-        id: `MQ${Date.now()}`,
-        items,
-        shippingDetails,
-        totalAmount,
-        orderDate: new Date().toISOString(),
-        status: 'Pending',
-      };
-
-      if (typeof window !== 'undefined') {
-        const existingOrders = localStorage.getItem(MOCK_ORDERS_STORAGE_KEY);
-        const orders: Order[] = existingOrders ? JSON.parse(existingOrders) : [];
-        orders.unshift(newOrder); // Add to the beginning
-        localStorage.setItem(MOCK_ORDERS_STORAGE_KEY, JSON.stringify(orders));
-      }
-      resolve(newOrder);
-    }, 1000);
-  });
 }

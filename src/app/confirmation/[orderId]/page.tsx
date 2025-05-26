@@ -1,9 +1,13 @@
+
+"use client"; // Converted to Client Component
+
 import { getOrderById } from '@/lib/data';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
-import { CheckCircle2, Package, User, MapPin, CalendarDays, Receipt } from 'lucide-react';
+import { CheckCircle2, Package, User, MapPin, CalendarDays, Receipt, Loader2 } from 'lucide-react';
 import type { Order } from '@/types';
+import { useEffect, useState } from 'react'; // Added for client-side data fetching
 
 interface ConfirmationPageProps {
   params: { orderId: string };
@@ -21,9 +25,37 @@ function OrderItemSummary({ item }: { item: Order['items'][0] }) {
   );
 }
 
+// Removed generateMetadata as this is now a client component.
+// Metadata for client components needs to be handled differently (e.g. in a parent layout or by setting document.title).
 
-export default async function ConfirmationPage({ params }: ConfirmationPageProps) {
-  const order = await getOrderById(params.orderId);
+export default function ConfirmationPage({ params }: ConfirmationPageProps) {
+  const [order, setOrder] = useState<Order | undefined | null>(undefined); // undefined: loading, null: not found
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    document.title = `Order Confirmation - MediQuick`; // Set a default title
+    async function fetchOrderDetails() {
+      setLoading(true);
+      const fetchedOrder = await getOrderById(params.orderId);
+      setOrder(fetchedOrder);
+      if (fetchedOrder) {
+        document.title = `Order ${fetchedOrder.id} Confirmed - MediQuick`;
+      } else {
+        document.title = `Order Not Found - MediQuick`;
+      }
+      setLoading(false);
+    }
+    fetchOrderDetails();
+  }, [params.orderId]);
+
+  if (loading || order === undefined) {
+    return (
+      <div className="flex flex-col items-center justify-center text-center py-12 min-h-[calc(100vh-200px)]">
+        <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
+        <p className="text-muted-foreground">Loading order confirmation...</p>
+      </div>
+    );
+  }
 
   if (!order) {
     return (
@@ -89,10 +121,4 @@ export default async function ConfirmationPage({ params }: ConfirmationPageProps
       </Card>
     </div>
   );
-}
-
-export async function generateMetadata({ params }: ConfirmationPageProps) {
-  return {
-    title: `Order ${params.orderId} Confirmed - MediQuick`,
-  };
 }

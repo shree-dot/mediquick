@@ -1,10 +1,11 @@
+
 "use server";
 
-import type { CartItem, ShippingDetails } from "@/types";
-import { submitOrder as submitOrderToMockDb } from "./data";
+import type { CartItem, ShippingDetails, Order } from "@/types";
+import { generateOrderObject } from "./data"; // Changed from submitOrder
 import { healthChecker as callHealthCheckerAI } from "@/ai/flows/health-checker";
 import { z } from "zod";
-import { redirect } from "next/navigation";
+// Removed: import { redirect } from "next/navigation"; // Not used directly for localStorage flow
 
 const ShippingDetailsSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
@@ -19,7 +20,7 @@ const ShippingDetailsSchema = z.object({
 export async function placeOrderAction(
   cartItems: CartItem[],
   formData: FormData
-): Promise<{ success: boolean; orderId?: string; errors?: z.ZodIssue[] }> {
+): Promise<{ success: boolean; order?: Order; errors?: z.ZodIssue[] }> { // Return full Order object
   const rawFormData = Object.fromEntries(formData.entries());
   const validationResult = ShippingDetailsSchema.safeParse(rawFormData);
 
@@ -28,23 +29,22 @@ export async function placeOrderAction(
   }
 
   if (!cartItems || cartItems.length === 0) {
-    // This should ideally be prevented client-side too
     return { success: false, errors: [{ path: ["cart"], message: "Cart is empty", code: "custom" }] };
   }
 
   const shippingDetails: ShippingDetails = validationResult.data;
 
   try {
-    const order = await submitOrderToMockDb(cartItems, shippingDetails);
-    // In a real app, you might clear the cart from server-side session or DB here
-    // For now, client-side will clear its local storage cart.
+    // Generate the order object. Saving to localStorage will happen client-side.
+    const order = generateOrderObject(cartItems, shippingDetails);
     
-    // redirect(`/confirmation/${order.id}`); // This would be ideal, but next/navigation redirect in server actions can be tricky with RSC.
-    // Instead, we return success and orderId, and client handles navigation.
-    return { success: true, orderId: order.id };
+    // Simulate some server processing delay if needed, e.g. with a Promise and setTimeout
+    // For this example, we assume order generation is quick.
+
+    return { success: true, order: order }; // Return the full order object
   } catch (error) {
-    console.error("Order submission failed:", error);
-    return { success: false, errors: [{ path: ["general"], message: "Failed to submit order. Please try again.", code: "custom" }] };
+    console.error("Order generation failed:", error);
+    return { success: false, errors: [{ path: ["general"], message: "Failed to process order. Please try again.", code: "custom" }] };
   }
 }
 
