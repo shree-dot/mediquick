@@ -1,6 +1,9 @@
 
-import type { Medicine, Order, CartItem, ShippingDetails } from '@/types';
+import type { Medicine, Order as AppOrderType, CartItem, ShippingDetails } from '@/types';
+import prisma from '@/lib/db';
+import type { OrderStatus as PrismaOrderStatus } from '@prisma/client';
 
+// --- Existing Mock Data and localStorage Functions (kept for reference or gradual migration) ---
 export const mockMedicines: Medicine[] = [
   {
     id: 'med1',
@@ -58,17 +61,17 @@ export const mockMedicines: Medicine[] = [
   },
 ];
 
-// Simulate fetching medicines
 export async function getMedicines(): Promise<Medicine[]> {
-  // In a real app, this would fetch from a database
+  // TODO: Replace with Prisma call: await prisma.medicine.findMany();
   return new Promise((resolve) => {
     setTimeout(() => {
-      resolve(mockMedicines.map(m => ({...m, imageUrl: `${m.imageUrl}?id=${m.id}`}))); // ensure unique placeholder images
+      resolve(mockMedicines.map(m => ({...m, imageUrl: `${m.imageUrl}?id=${m.id}`})));
     }, 500);
   });
 }
 
 export async function getMedicineById(id: string): Promise<Medicine | undefined> {
+  // TODO: Replace with Prisma call: await prisma.medicine.findUnique({ where: { id } });
   return new Promise((resolve) => {
     setTimeout(() => {
       const medicine = mockMedicines.find(m => m.id === id);
@@ -79,10 +82,9 @@ export async function getMedicineById(id: string): Promise<Medicine | undefined>
 
 const MOCK_ORDERS_STORAGE_KEY = 'mediQuickMockOrders';
 
-// Generates an order object - to be called server-side or client-side
-export function generateOrderObject(items: CartItem[], shippingDetails: ShippingDetails): Order {
+export function generateOrderObject(items: CartItem[], shippingDetails: ShippingDetails): AppOrderType {
   const totalAmount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const newOrder: Order = {
+  const newOrder: AppOrderType = {
     id: `MQ${Date.now()}`,
     items,
     shippingDetails,
@@ -93,65 +95,59 @@ export function generateOrderObject(items: CartItem[], shippingDetails: Shipping
   return newOrder;
 }
 
-// Saves an order to localStorage - MUST be called client-side
-export function saveOrder(order: Order): void {
+export function saveOrder(order: AppOrderType): void {
   if (typeof window !== 'undefined') {
     try {
       const existingOrders = localStorage.getItem(MOCK_ORDERS_STORAGE_KEY);
-      const orders: Order[] = existingOrders ? JSON.parse(existingOrders) : [];
-      orders.unshift(order); // Add to the beginning
+      const orders: AppOrderType[] = existingOrders ? JSON.parse(existingOrders) : [];
+      orders.unshift(order);
       localStorage.setItem(MOCK_ORDERS_STORAGE_KEY, JSON.stringify(orders));
     } catch (error) {
       console.error("Failed to save order to localStorage:", error);
-      // Handle error as appropriate for your application
     }
   } else {
     console.warn("Attempted to save order to localStorage in a non-browser environment.");
   }
 }
 
-// Fetches order history from localStorage - MUST be called client-side
-export async function getOrderHistory(): Promise<Order[]> {
+export async function getOrderHistory(): Promise<AppOrderType[]> {
+  // TODO: Replace with Prisma call to fetch orders
   return new Promise((resolve) => {
     setTimeout(() => {
       if (typeof window !== 'undefined') {
         const storedOrders = localStorage.getItem(MOCK_ORDERS_STORAGE_KEY);
         resolve(storedOrders ? JSON.parse(storedOrders) : []);
       } else {
-        resolve([]); 
+        resolve([]);
       }
     }, 500);
   });
 }
 
-// Fetches a single order by ID from localStorage - MUST be called client-side
-export async function getOrderById(orderId: string): Promise<Order | undefined> {
+export async function getOrderById(orderId: string): Promise<AppOrderType | undefined> {
+  // TODO: Replace with Prisma call to fetch a single order
     return new Promise(async (resolve) => {
-        const orders = await getOrderHistory(); // getOrderHistory is already guarded
+        const orders = await getOrderHistory();
         const order = orders.find(o => o.id === orderId);
         resolve(order);
     });
 }
 
-// Updates the status of an order in localStorage - MUST be called client-side
-export async function updateOrderStatus(orderId: string, newStatus: Order['status']): Promise<Order | null> {
+export async function updateOrderStatus(orderId: string, newStatus: AppOrderType['status']): Promise<AppOrderType | null> {
+  // TODO: Replace with Prisma call to update order status
   if (typeof window === 'undefined') {
     console.warn("Attempted to update order status in localStorage in a non-browser environment.");
     return null;
   }
-
   try {
     const orders = await getOrderHistory();
     const orderIndex = orders.findIndex(o => o.id === orderId);
-
     if (orderIndex === -1) {
       console.warn(`Order with ID ${orderId} not found for status update.`);
       return null;
     }
-
     orders[orderIndex].status = newStatus;
-    orders[orderIndex].orderDate = new Date().toISOString(); // Optionally update order date to reflect change time
-
+    orders[orderIndex].orderDate = new Date().toISOString();
     localStorage.setItem(MOCK_ORDERS_STORAGE_KEY, JSON.stringify(orders));
     return orders[orderIndex];
   } catch (error) {
@@ -159,3 +155,102 @@ export async function updateOrderStatus(orderId: string, newStatus: Order['statu
     return null;
   }
 }
+
+// --- New Prisma-based function for creating an order ---
+export async function createOrderInDb(
+  cartItems: CartItem[],
+  shippingDetails: ShippingDetails // This is AppShippingDetails from '@/types'
+): Promise<AppOrderType | null> {
+  const totalAmount = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+  try {
+    // Use a transaction to ensure all or no operations are completed
+    const createdPrismaOrderWithDetails = await prisma.$transaction(async (tx) => {
+      // 1. Create the Order record
+      const order = await tx.order.create({
+        data: {
+          // Shipping Details from your Prisma schema
+          shippingName: shippingDetails.name,
+          shippingPhone: shippingDetails.phone,
+          shippingEmail: shippingDetails.email,
+          shippingAddress: shippingDetails.address,
+          shippingCity: shippingDetails.city,
+          shippingState: shippingDetails.state,
+          shippingPinCode: shippingDetails.pinCode,
+          // Other Order fields
+          totalAmount: totalAmount,
+          orderDate: new Date(), // Prisma schema sets default, but explicit is fine
+          status: 'Pending' as PrismaOrderStatus, // From your enum OrderStatus in schema.prisma
+        },
+      });
+
+      // 2. Prepare OrderItem data
+      const orderItemsData = cartItems.map(item => ({
+        orderId: order.id,
+        medicineId: item.id, // Assumes item.id is the ID of the Medicine
+        quantity: item.quantity,
+        price: item.price,    // This is priceAtPurchase, matches 'price' in OrderItem schema
+      }));
+
+      // 3. Create all OrderItem records
+      await tx.orderItem.createMany({
+        data: orderItemsData,
+      });
+
+      // 4. Return the created order with its items and related medicine details
+      // This is important for mapping back to AppOrderType structure
+      return tx.order.findUnique({
+        where: { id: order.id },
+        include: {
+          items: { // 'items' is the relation field name in your Order model (Order -> OrderItem[])
+            include: {
+              medicine: true, // 'medicine' is the relation field in OrderItem model (OrderItem -> Medicine)
+            },
+          },
+        },
+      });
+    });
+
+    if (!createdPrismaOrderWithDetails) {
+      console.error("Transaction failed or order not found after creation.");
+      return null; // Transaction failed or didn't return the order
+    }
+
+    // 5. Map the Prisma Order object (with included relations) to your application's AppOrderType
+    const appOrder: AppOrderType = {
+      id: createdPrismaOrderWithDetails.id,
+      orderDate: createdPrismaOrderWithDetails.orderDate.toISOString(),
+      status: createdPrismaOrderWithDetails.status as AppOrderType['status'], // Cast if Prisma enum matches string type definition
+      totalAmount: createdPrismaOrderWithDetails.totalAmount,
+      shippingDetails: {
+        name: createdPrismaOrderWithDetails.shippingName,
+        phone: createdPrismaOrderWithDetails.shippingPhone,
+        email: createdPrismaOrderWithDetails.shippingEmail,
+        address: createdPrismaOrderWithDetails.shippingAddress,
+        city: createdPrismaOrderWithDetails.shippingCity,
+        state: createdPrismaOrderWithDetails.shippingState,
+        pinCode: createdPrismaOrderWithDetails.shippingPinCode,
+      },
+      items: createdPrismaOrderWithDetails.items.map(orderItem => ({
+        // Map Prisma's OrderItem and included Medicine to your CartItem structure for AppOrderType
+        id: orderItem.medicine.id,
+        name: orderItem.medicine.name,
+        price: orderItem.price, // This is priceAtPurchase from OrderItem table
+        manufacturer: orderItem.medicine.manufacturer,
+        description: orderItem.medicine.description,
+        imageUrl: orderItem.medicine.imageUrl,
+        stock: orderItem.medicine.stock, // Current stock from Medicine table
+        quantity: orderItem.quantity,
+      })),
+    };
+
+    return appOrder;
+
+  } catch (error) {
+    console.error("Database Error: Failed to create order in DB:", error);
+    // In a real app, you might want to throw a custom error or log more specifically
+    return null;
+  }
+}
+
+    
