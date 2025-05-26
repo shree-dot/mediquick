@@ -2,7 +2,7 @@
 "use client";
 
 import Link from 'next/link';
-import { ShoppingCart, Pill, ListOrdered, Activity, LogIn, LogOut, UserCircle } from 'lucide-react';
+import { ShoppingCart, Pill, ListOrdered, Activity, LogIn, LogOut, UserCircle, BarChart3 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AppLogo } from '@/components/icons/app-logo';
 import { useCart } from '@/contexts/cart-context';
@@ -25,10 +25,11 @@ export function SiteHeader() {
   const navItems = [
     { href: '/', label: 'Medicines', icon: Pill },
     { href: '/health-checker', label: 'Health Checker', icon: Activity },
+    { href: '/insights', label: 'Insights', icon: BarChart3 }, // New Insights link
   ];
-  // Conditionally add "My Orders" if user is logged in
+
   if (currentUser) {
-    navItems.push({ href: '/orders', label: 'My Orders', icon: ListOrdered });
+    navItems.splice(2,0, { href: '/orders', label: 'My Orders', icon: ListOrdered }); // Insert My Orders if logged in
   }
 
 
@@ -59,7 +60,7 @@ export function SiteHeader() {
             <Link href="/cart" aria-label="Shopping Cart" className="relative">
               <ShoppingCart className="h-5 w-5" />
               {itemCount > 0 && (
-                <Badge variant="destructive" className="absolute -top-1.5 -right-1.5 h-4 w-4 flex items-center justify-center rounded-full p-0 text-[10px]">
+                <Badge variant="destructive" className="absolute -top-1.5 -right-1.5 h-4 min-w-[1rem] px-1 flex items-center justify-center rounded-full text-[10px]">
                   {itemCount}
                 </Badge>
               )}
@@ -72,8 +73,6 @@ export function SiteHeader() {
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="relative h-8 w-8 rounded-full">
                   <Avatar className="h-8 w-8">
-                    {/* Placeholder for user avatar image if available */}
-                    {/* <AvatarImage src="/avatars/01.png" alt={currentUser.email} /> */}
                     <AvatarFallback className="bg-primary text-primary-foreground text-xs">
                       {getInitials(currentUser.email)}
                     </AvatarFallback>

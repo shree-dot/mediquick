@@ -1,5 +1,5 @@
 
-import type { Medicine, Order as AppOrderType, CartItem, ShippingDetails } from '@/types';
+import type { Medicine, Order as AppOrderType, CartItem, ShippingDetails, BestSellingMedicineReportItem, ProductAffinityReportItem } from '@/types';
 import prisma from '@/lib/db';
 import type { OrderStatus as PrismaOrderStatus, User, Prisma } from '@prisma/client';
 
@@ -28,10 +28,11 @@ export async function getMedicines(searchTerm?: string): Promise<Medicine[]> {
   try {
     const whereClause: Prisma.MedicineWhereInput = {};
     if (searchTerm && searchTerm.trim() !== "") {
+      const term = searchTerm.trim(); // Use the trimmed term
       whereClause.OR = [
-        { name: { contains: searchTerm /*, mode: 'insensitive' // MySQL collation dependent */ } },
-        { description: { contains: searchTerm /*, mode: 'insensitive' */ } },
-        { manufacturer: { contains: searchTerm /*, mode: 'insensitive' */ } },
+        { name: { contains: term /* removed: mode: 'insensitive' */ } },
+        { description: { contains: term /* removed: mode: 'insensitive' */ } },
+        { manufacturer: { contains: term /* removed: mode: 'insensitive' */ } },
       ];
     }
 
@@ -41,7 +42,6 @@ export async function getMedicines(searchTerm?: string): Promise<Medicine[]> {
     });
     return medicinesFromDb.map(med => ({
       ...med,
-      // Ensure price is a number if your schema defines it as Decimal
       price: Number(med.price),
     }));
   } catch (error) {
@@ -58,7 +58,7 @@ export async function getMedicineById(id: string): Promise<Medicine | undefined>
     if (!medicineFromDb) {
       return undefined;
     }
-    return { 
+    return {
       ...medicineFromDb,
       price: Number(medicineFromDb.price),
      };
@@ -69,13 +69,16 @@ export async function getMedicineById(id: string): Promise<Medicine | undefined>
 }
 
 // --- Order Functions (using Prisma) ---
-// Helper to map Prisma Order to your AppOrderType
-function mapPrismaOrderToAppOrderType(prismaOrder: any): AppOrderType {
-  if (!prismaOrder) return null as unknown as AppOrderType; // Should not happen if called with valid data
+function mapPrismaOrderToAppOrderType(
+  prismaOrder: Prisma.OrderGetPayload<{
+    include: { items: { include: { medicine: true } }; user?: true };
+  }>
+): AppOrderType {
+  if (!prismaOrder) return null as unknown as AppOrderType;
   return {
     id: prismaOrder.id,
     orderDate: prismaOrder.orderDate.toISOString(),
-    status: prismaOrder.status as AppOrderType['status'], // Make sure PrismaOrderStatus matches AppOrderType status values
+    status: prismaOrder.status as AppOrderType['status'],
     totalAmount: Number(prismaOrder.totalAmount),
     shippingDetails: {
       name: prismaOrder.shippingName,
@@ -86,7 +89,7 @@ function mapPrismaOrderToAppOrderType(prismaOrder: any): AppOrderType {
       state: prismaOrder.shippingState,
       pinCode: prismaOrder.shippingPinCode,
     },
-    items: prismaOrder.items.map((orderItem: any) => ({
+    items: prismaOrder.items.map((orderItem) => ({
       id: orderItem.medicine.id,
       name: orderItem.medicine.name,
       price: Number(orderItem.price), // Price at time of purchase
@@ -96,6 +99,7 @@ function mapPrismaOrderToAppOrderType(prismaOrder: any): AppOrderType {
       stock: orderItem.medicine.stock, // Current stock
       quantity: orderItem.quantity,
     })),
+    // userId: prismaOrder.userId || undefined, // Include userId if present
   };
 }
 
@@ -103,7 +107,7 @@ function mapPrismaOrderToAppOrderType(prismaOrder: any): AppOrderType {
 export async function createOrderInDb(
   cartItems: CartItem[],
   shippingDetails: ShippingDetails,
-  userId?: string | null
+  userId?: string | null // Optional userId
 ): Promise<AppOrderType | null> {
   const totalAmount = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
@@ -131,14 +135,13 @@ export async function createOrderInDb(
         orderId: order.id,
         medicineId: item.id,
         quantity: item.quantity,
-        price: item.price, // Price at the time of purchase
+        price: item.price,
       }));
 
       await tx.orderItem.createMany({
         data: orderItemsData,
       });
 
-      // Fetch the order again to include relations for mapping
       return tx.order.findUnique({
         where: { id: order.id },
         include: {
@@ -147,10 +150,11 @@ export async function createOrderInDb(
               medicine: true,
             },
           },
+          user: true, // Include user if you want to return user info with the order
         },
       });
     });
-    
+
     if (!createdPrismaOrderWithDetails) return null;
     return mapPrismaOrderToAppOrderType(createdPrismaOrderWithDetails);
 
@@ -167,15 +171,15 @@ export async function getOrderHistory(userId: string, searchTerm?: string): Prom
     if (searchTerm && searchTerm.trim() !== "") {
       const term = searchTerm.trim();
       whereClause.OR = [
-        { id: { contains: term /*, mode: 'insensitive' */ } },
-        { shippingName: { contains: term /*, mode: 'insensitive' */ } },
-        { shippingEmail: { contains: term /*, mode: 'insensitive' */ } },
+        { id: { contains: term } },
+        { shippingName: { contains: term } },
+        { shippingEmail: { contains: term } },
         {
           items: {
             some: {
               medicine: {
                 name: {
-                  contains: term /*, mode: 'insensitive' */,
+                  contains: term,
                 },
               },
             },
@@ -195,9 +199,10 @@ export async function getOrderHistory(userId: string, searchTerm?: string): Prom
             medicine: true,
           },
         },
+        // user: true, // if you need user details with each order history item
       },
     });
-    return ordersFromDb.map(mapPrismaOrderToAppOrderType);
+    return ordersFromDb.map(order => mapPrismaOrderToAppOrderType(order as any)); // Cast as any to satisfy map function
   } catch (error) {
     console.error(`Database Error: Failed to fetch order history for user ${userId}:`, error);
     return [];
@@ -215,13 +220,14 @@ export async function getOrderById(orderId: string): Promise<AppOrderType | unde
             medicine: true,
           },
         },
+        // user: true,
       },
     });
 
     if (!orderFromDb) {
       return undefined;
     }
-    return mapPrismaOrderToAppOrderType(orderFromDb);
+    return mapPrismaOrderToAppOrderType(orderFromDb as any); // Cast as any
   } catch (error) {
     console.error(`Database Error: Failed to fetch order with ID ${orderId}:`, error);
     return undefined;
@@ -233,7 +239,7 @@ export async function updateOrderStatusInDb(orderId: string, newStatus: AppOrder
     const updatedPrismaOrder = await prisma.order.update({
       where: { id: orderId },
       data: {
-        status: newStatus as PrismaOrderStatus, // Ensure AppOrderType['status'] is compatible with PrismaOrderStatus
+        status: newStatus as PrismaOrderStatus,
       },
       include: {
         items: {
@@ -241,6 +247,7 @@ export async function updateOrderStatusInDb(orderId: string, newStatus: AppOrder
             medicine: true,
           },
         },
+        // user: true,
       },
     });
 
@@ -248,9 +255,135 @@ export async function updateOrderStatusInDb(orderId: string, newStatus: AppOrder
       console.warn(`Order with ID ${orderId} not found for status update or update failed.`);
       return null;
     }
-    return mapPrismaOrderToAppOrderType(updatedPrismaOrder);
+    return mapPrismaOrderToAppOrderType(updatedPrismaOrder as any); // Cast as any
   } catch (error) {
     console.error(`Database Error: Failed to update status for order ${orderId}:`, error);
     return null;
+  }
+}
+
+// --- Insights Data Functions ---
+export async function getBestSellingMedicines(limit: number = 10): Promise<BestSellingMedicineReportItem[]> {
+  try {
+    const aggregatedItems = await prisma.orderItem.groupBy({
+      by: ['medicineId'],
+      _sum: {
+        quantity: true,
+      },
+      orderBy: {
+        _sum: {
+          quantity: 'desc',
+        },
+      },
+      take: limit,
+    });
+
+    if (!aggregatedItems || aggregatedItems.length === 0) {
+      return [];
+    }
+
+    const medicineIds = aggregatedItems.map(item => item.medicineId);
+    const medicines = await prisma.medicine.findMany({
+      where: {
+        id: { in: medicineIds },
+      },
+      select: {
+        id: true,
+        name: true,
+        manufacturer: true,
+        imageUrl: true,
+      },
+    });
+
+    const medicineMap = new Map(medicines.map(med => [med.id, med]));
+
+    const report = aggregatedItems.map(item => {
+      const medicineDetails = medicineMap.get(item.medicineId);
+      return {
+        medicineId: item.medicineId,
+        name: medicineDetails?.name || 'Unknown Medicine',
+        manufacturer: medicineDetails?.manufacturer || 'Unknown Manufacturer',
+        imageUrl: medicineDetails?.imageUrl,
+        totalQuantitySold: item._sum.quantity || 0,
+      };
+    });
+
+    // Sort again based on original order from groupBy as findMany doesn't guarantee order
+    report.sort((a,b) => (aggregatedItems.find(agg => agg.medicineId === a.medicineId)?._sum.quantity || 0) < (aggregatedItems.find(agg => agg.medicineId === b.medicineId)?._sum.quantity || 0) ? 1 : -1 )
+
+
+    return report;
+  } catch (error) {
+    console.error("Database Error: Failed to fetch best-selling medicines:", error);
+    return [];
+  }
+}
+
+export async function getProductAffinity(targetMedicineId: string, limit: number = 5): Promise<ProductAffinityReportItem[]> {
+  try {
+    // Find orders containing the target medicine
+    const ordersWithTargetMedicine = await prisma.order.findMany({
+      where: {
+        items: {
+          some: {
+            medicineId: targetMedicineId,
+          },
+        },
+      },
+      include: {
+        items: {
+          select: {
+            medicineId: true,
+            // Optionally include medicine details if needed here, or fetch later
+            medicine: {
+              select: { name: true, imageUrl: true }
+            }
+          },
+        },
+      },
+    });
+
+    if (ordersWithTargetMedicine.length === 0) {
+      return [];
+    }
+
+    const coPurchasedCounts: Record<string, { name: string; imageUrl?: string; count: number }> = {};
+
+    ordersWithTargetMedicine.forEach(order => {
+      // Check if the order actually contains more than one distinct item type.
+      // If an order only has the target medicine (possibly multiple quantities), it doesn't offer affinity info.
+      const distinctItemsInOrder = new Set(order.items.map(item => item.medicineId));
+      if (distinctItemsInOrder.size <= 1) {
+        return; // Skip this order if it only contains the target or is empty otherwise
+      }
+
+      order.items.forEach(item => {
+        if (item.medicineId !== targetMedicineId) {
+          if (!coPurchasedCounts[item.medicineId]) {
+            coPurchasedCounts[item.medicineId] = {
+              name: item.medicine.name,
+              imageUrl: item.medicine.imageUrl,
+              count: 0
+            };
+          }
+          coPurchasedCounts[item.medicineId].count++;
+        }
+      });
+    });
+
+    const affinityReport = Object.entries(coPurchasedCounts)
+      .map(([medicineId, data]) => ({
+        medicineId,
+        name: data.name,
+        imageUrl: data.imageUrl,
+        coPurchaseCount: data.count,
+      }))
+      .sort((a, b) => b.coPurchaseCount - a.coPurchaseCount)
+      .slice(0, limit);
+
+    return affinityReport;
+  } catch (error) {
+    console.error("Database Error: Failed to fetch product affinity:", error);
+    return [];
   }
 }

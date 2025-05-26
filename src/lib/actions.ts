@@ -1,14 +1,17 @@
 
 "use server";
 
-import type { CartItem, Order as AppOrderType, ShippingDetails as AppShippingDetails } from "@/types";
+import type { CartItem, Order as AppOrderType, ShippingDetails as AppShippingDetails, BestSellingMedicineReportItem, ProductAffinityReportItem, Medicine } from "@/types";
 import type { User } from "@prisma/client";
 import { z } from "zod";
 import {
   createOrderInDb,
-  updateOrderStatusInDb, // Renamed from updateOrderStatus for clarity
+  updateOrderStatusInDb,
   findUserByEmailOrCreate,
-  getOrderHistory as getOrderHistoryFromDb // Renamed for clarity
+  getOrderHistory as getOrderHistoryFromDb,
+  getBestSellingMedicines as getBestSellingMedicinesFromDb,
+  getProductAffinity as getProductAffinityFromDb,
+  getMedicines as getAllMedicinesFromDb, // For fetching all medicines
 } from "./data";
 import { healthChecker as callHealthCheckerAI } from "@/ai/flows/health-checker";
 
@@ -61,7 +64,7 @@ export async function placeOrderAction(
   const shippingDetails: ValidatedShippingDetails = validationResult.data;
 
   try {
-    const orderFromDb = await createOrderInDb(cartItems, shippingDetails, userId); 
+    const orderFromDb = await createOrderInDb(cartItems, shippingDetails, userId);
 
     if (!orderFromDb) {
       return { success: false, errors: [{ path: ["database"], message: "Could not save order to the database.", code: "custom" }] };
@@ -105,7 +108,7 @@ export async function getUserOrdersAction(userId: string, searchTerm?: string): 
     return { success: false, error: "User ID is required." };
   }
   try {
-    const orders = await getOrderHistoryFromDb(userId, searchTerm); // Pass searchTerm
+    const orders = await getOrderHistoryFromDb(userId, searchTerm);
     return { success: true, orders };
   } catch (error) {
     console.error(`Error fetching orders for user ${userId}:`, error);
@@ -128,5 +131,39 @@ export async function healthCheckAction(
   } catch (error) {
     console.error("Health check AI failed:", error);
     return { success: false, error: "Health check service is currently unavailable. Please try again later." };
+  }
+}
+
+// --- Insights Actions ---
+export async function getBestSellingMedicinesAction(limit?: number): Promise<{ success: boolean; data?: BestSellingMedicineReportItem[]; error?: string }> {
+  try {
+    const data = await getBestSellingMedicinesFromDb(limit);
+    return { success: true, data };
+  } catch (error) {
+    console.error("Error fetching best-selling medicines:", error);
+    return { success: false, error: "Failed to fetch best-selling medicines report." };
+  }
+}
+
+export async function getProductAffinityAction(targetMedicineId: string, limit?: number): Promise<{ success: boolean; data?: ProductAffinityReportItem[]; error?: string }> {
+  if (!targetMedicineId) {
+    return { success: false, error: "Target medicine ID is required." };
+  }
+  try {
+    const data = await getProductAffinityFromDb(targetMedicineId, limit);
+    return { success: true, data };
+  } catch (error) {
+    console.error("Error fetching product affinity:", error);
+    return { success: false, error: "Failed to fetch product affinity report." };
+  }
+}
+
+export async function getAllMedicinesAction(): Promise<{ success: boolean; data?: Medicine[]; error?: string }> {
+  try {
+    const data = await getAllMedicinesFromDb(); // Uses existing getMedicines without search term
+    return { success: true, data };
+  } catch (error) {
+    console.error("Error fetching all medicines:", error);
+    return { success: false, error: "Failed to fetch medicines list." };
   }
 }

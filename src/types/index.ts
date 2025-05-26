@@ -30,4 +30,21 @@ export interface Order {
   totalAmount: number;
   orderDate: string; // ISO string date
   status: 'Pending' | 'Shipped' | 'Delivered' | 'Cancelled';
+  // userId?: string; // If orders are associated with users
+}
+
+// --- New Types for Insights ---
+export interface BestSellingMedicineReportItem {
+  medicineId: string;
+  name: string;
+  manufacturer: string;
+  totalQuantitySold: number;
+  imageUrl?: string; // Optional, for display
+}
+
+export interface ProductAffinityReportItem {
+  medicineId: string;
+  name: string;
+  coPurchaseCount: number;
+  imageUrl?: string; // Optional, for display
 }
