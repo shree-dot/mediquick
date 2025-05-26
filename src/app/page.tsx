@@ -1,10 +1,22 @@
-import { MedicineGrid } from '@/components/medicine/medicine-grid';
-import { getMedicines } from '@/lib/data';
-import { Search } from 'lucide-react'; // Note: Search functionality is not implemented in this pass
-import { Input } from '@/components/ui/input';
 
-export default async function HomePage() {
-  const medicines = await getMedicines();
+import { MedicineGrid } from '@/components/medicine/medicine-grid';
+import { MedicineSearchBar } from '@/components/medicine/medicine-search-bar';
+import { getMedicines } from '@/lib/data';
+
+// Opt out of caching for this page since search results are dynamic
+export const dynamic = 'force-dynamic';
+// Or use revalidate = 0 for similar effect for dynamic search
+// export const revalidate = 0;
+
+interface HomePageProps {
+  searchParams?: {
+    search?: string;
+  };
+}
+
+export default async function HomePage({ searchParams }: HomePageProps) {
+  const searchTerm = searchParams?.search || "";
+  const medicines = await getMedicines(searchTerm);
 
   return (
     <div className="space-y-8">
@@ -12,16 +24,21 @@ export default async function HomePage() {
         <h1 className="text-4xl font-bold tracking-tight text-primary">Welcome to MediQuick</h1>
         <p className="mt-4 text-lg text-foreground/80">Your trusted partner for fast and reliable medicine delivery.</p>
       </section>
-      
-      {/* Placeholder for Search Bar - functionality not implemented */}
-      {/* <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-        <Input type="search" placeholder="Search for medicines..." className="w-full pl-10 py-2 rounded-lg border" />
-      </div> */}
-      
+
+      <MedicineSearchBar />
+
+      {searchTerm && medicines.length > 0 && (
+        <p className="text-center text-lg">
+          Showing results for: <span className="font-semibold text-primary">{searchTerm}</span>
+        </p>
+      )}
+      {searchTerm && medicines.length === 0 && (
+        <p className="text-center text-lg text-muted-foreground">
+          No medicines found for: <span className="font-semibold text-destructive">{searchTerm}</span>. Try a different search.
+        </p>
+      )}
+
       <MedicineGrid medicines={medicines} />
     </div>
   );
 }
-
-export const revalidate = 3600; // Revalidate data every hour

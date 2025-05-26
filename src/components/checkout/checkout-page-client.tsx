@@ -9,13 +9,14 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCart } from "@/contexts/cart-context";
+import { useAuth } from "@/contexts/auth-context"; // Import useAuth
 import { placeOrderAction } from "@/lib/actions";
-// Removed: import { saveOrder } from "@/lib/data"; // No longer needed here
 import { toast } from "@/hooks/use-toast";
 import { useRouter } from "next/navigation";
-import type { ShippingDetails, Order } from "@/types"; // Import Order type
-import { Loader2 } from "lucide-react";
+import type { Order } from "@/types";
+import { Loader2, ShoppingBag } from "lucide-react";
 import React from "react";
+import Link from "next/link";
 
 const shippingFormSchema = z.object({
   name: z.string().min(2, { message: "Name must be at least 2 characters." }),
@@ -31,6 +32,7 @@ type ShippingFormValues = z.infer<typeof shippingFormSchema>;
 
 export function CheckoutPageClient() {
   const { state: cartState, totalPrice, itemCount, dispatch: cartDispatch } = useCart();
+  const { currentUser, isLoading: authLoading } = useAuth(); // Get currentUser
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
@@ -46,6 +48,14 @@ export function CheckoutPageClient() {
       pinCode: "",
     },
   });
+
+  // Populate email from current user if available and form email is empty
+  React.useEffect(() => {
+    if (currentUser?.email && !form.getValues("email")) {
+      form.setValue("email", currentUser.email);
+    }
+  }, [currentUser, form]);
+
 
   async function onSubmit(data: ShippingFormValues) {
     if (itemCount === 0) {
@@ -63,14 +73,11 @@ export function CheckoutPageClient() {
       formData.append(key, value);
     });
 
-    // The placeOrderAction now handles saving to the database.
-    // It will return the order object fetched from the database.
-    const result = await placeOrderAction(cartState.items, formData);
+    // Pass current user's ID to the action
+    const result = await placeOrderAction(cartState.items, formData, currentUser?.id);
     setIsSubmitting(false);
 
     if (result.success && result.order) {
-      // The order is already saved to the database by placeOrderAction.
-      // No longer need to call saveOrder(result.order); here.
       toast({
         title: "Order Placed Successfully!",
         description: `Your order ID is ${result.order.id}.`,
@@ -83,25 +90,37 @@ export function CheckoutPageClient() {
         result.errors.forEach(err => {
           if (err.path && err.path.length > 0) {
              form.setError(err.path[0] as keyof ShippingFormValues, { message: err.message });
-          } else { 
+          } else {
              toast({ title: "Order Failed", description: err.message, variant: "destructive" });
           }
         });
       } else {
         toast({
           title: "Order Failed",
-          description: "An unexpected error occurred. Please try again.", // Simplified error message
+          description: "An unexpected error occurred. Please try again.",
           variant: "destructive",
         });
       }
     }
   }
 
+  if (authLoading) {
+    return (
+      <div className="flex justify-center items-center py-12">
+        <Loader2 className="h-12 w-12 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   if (itemCount === 0 && !isSubmitting) {
     return (
         <div className="text-center py-12">
+            <ShoppingBag className="mx-auto h-24 w-24 text-muted-foreground mb-6" />
             <h2 className="text-2xl font-semibold mb-4">Your Cart is Empty</h2>
-            <p className="text-muted-foreground">Please add items to your cart to proceed with checkout.</p>
+            <p className="text-muted-foreground mb-6">Please add items to your cart to proceed with checkout.</p>
+             <Button asChild>
+                <Link href="/">Start Shopping</Link>
+            </Button>
         </div>
     );
   }
@@ -151,7 +170,7 @@ export function CheckoutPageClient() {
                   <FormItem>
                     <FormLabel>Email Address</FormLabel>
                     <FormControl>
-                      <Input type="email" placeholder="john.doe@example.com" {...field} />
+                      <Input type="email" placeholder="john.doe@example.com" {...field} disabled={!!currentUser?.email} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

@@ -2,10 +2,34 @@
 "use server";
 
 import type { CartItem, Order as AppOrderType, ShippingDetails as AppShippingDetails } from "@/types";
+import type { User } from "@prisma/client";
 import { z } from "zod";
-import { createOrderInDb, updateOrderStatus as updateOrderStatusInDb } from "./data"; // Renamed import for clarity
+import {
+  createOrderInDb,
+  updateOrderStatusInDb,
+  findUserByEmailOrCreate,
+  getOrderHistory as getOrderHistoryFromDb
+} from "./data";
 import { healthChecker as callHealthCheckerAI } from "@/ai/flows/health-checker";
 
+// --- User Actions ---
+export async function loginUserAction(email: string): Promise<{ success: boolean; user?: User; error?: string }> {
+  if (!email) {
+    return { success: false, error: "Email is required." };
+  }
+  try {
+    const user = await findUserByEmailOrCreate(email);
+    if (user) {
+      return { success: true, user };
+    }
+    return { success: false, error: "Could not find or create user." };
+  } catch (error) {
+    console.error("Login Action Error:", error);
+    return { success: false, error: "An unexpected error occurred during login." };
+  }
+}
+
+// --- Order Actions ---
 const ShippingDetailsSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
   phone: z.string().regex(/^\d{10}$/, "Phone number must be 10 digits"),
@@ -20,7 +44,8 @@ type ValidatedShippingDetails = z.infer<typeof ShippingDetailsSchema>;
 
 export async function placeOrderAction(
   cartItems: CartItem[],
-  formData: FormData
+  formData: FormData,
+  userId?: string | null // Added userId parameter
 ): Promise<{ success: boolean; order?: AppOrderType; errors?: z.ZodIssue[] }> {
   const rawFormData = Object.fromEntries(formData.entries());
   const validationResult = ShippingDetailsSchema.safeParse(rawFormData);
@@ -33,10 +58,10 @@ export async function placeOrderAction(
     return { success: false, errors: [{ path: ["cart"], message: "Cart is empty", code: "custom" }] };
   }
 
-  const shippingDetails: AppShippingDetails = validationResult.data;
+  const shippingDetails: ValidatedShippingDetails = validationResult.data;
 
   try {
-    const orderFromDb = await createOrderInDb(cartItems, shippingDetails);
+    const orderFromDb = await createOrderInDb(cartItems, shippingDetails, userId); // Pass userId
 
     if (!orderFromDb) {
       return { success: false, errors: [{ path: ["database"], message: "Could not save order to the database.", code: "custom" }] };
@@ -56,23 +81,6 @@ export async function placeOrderAction(
   }
 }
 
-
-export async function healthCheckAction(
-  medicineNames: string[]
-): Promise<{ success: boolean; data?: { warnings: string[]; conflicts: string[] }; error?: string }> {
-  if (!medicineNames || medicineNames.length === 0) {
-    return { success: false, error: "Please provide at least one medicine name." };
-  }
-
-  try {
-    const result = await callHealthCheckerAI({ orderContents: medicineNames });
-    return { success: true, data: result };
-  } catch (error) {
-    console.error("Health check AI failed:", error);
-    return { success: false, error: "Health check service is currently unavailable. Please try again later." };
-  }
-}
-
 export async function updateOrderStatusAction(
   orderId: string,
   newStatus: AppOrderType['status']
@@ -89,5 +97,36 @@ export async function updateOrderStatusAction(
   } catch (error) {
     console.error(`Error updating order status for ${orderId}:`, error);
     return { success: false, error: "An unexpected error occurred while updating order status." };
+  }
+}
+
+export async function getUserOrdersAction(userId: string): Promise<{ success: boolean; orders?: AppOrderType[]; error?: string }> {
+  if (!userId) {
+    return { success: false, error: "User ID is required." };
+  }
+  try {
+    const orders = await getOrderHistoryFromDb(userId);
+    return { success: true, orders };
+  } catch (error) {
+    console.error(`Error fetching orders for user ${userId}:`, error);
+    return { success: false, error: "An unexpected error occurred while fetching orders." };
+  }
+}
+
+
+// --- Health Checker Action ---
+export async function healthCheckAction(
+  medicineNames: string[]
+): Promise<{ success: boolean; data?: { warnings: string[]; conflicts: string[] }; error?: string }> {
+  if (!medicineNames || medicineNames.length === 0) {
+    return { success: false, error: "Please provide at least one medicine name." };
+  }
+
+  try {
+    const result = await callHealthCheckerAI({ orderContents: medicineNames });
+    return { success: true, data: result };
+  } catch (error) {
+    console.error("Health check AI failed:", error);
+    return { success: false, error: "Health check service is currently unavailable. Please try again later." };
   }
 }

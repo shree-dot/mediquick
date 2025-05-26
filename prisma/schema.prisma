@@ -1,5 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
 
 generator client {
   provider = "prisma-client-js"
@@ -10,15 +8,23 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  orders    Order[]
+}
+
 model Medicine {
   id            String    @id @default(cuid())
   name          String
   price         Float
   manufacturer  String
-  description   String    @db.Text // Use Text for potentially longer descriptions
+  description   String    @db.Text
   imageUrl      String
   stock         Int
-  orderItems    OrderItem[] // Relation: A medicine can be in many order items
+  orderItems    OrderItem[]
 }
 
 model Order {
@@ -27,7 +33,6 @@ model Order {
   status          OrderStatus @default(Pending)
   totalAmount     Float
 
-  // Shipping Details - embedded directly for simplicity
   shippingName    String
   shippingPhone   String
   shippingEmail   String
@@ -36,27 +41,27 @@ model Order {
   shippingState   String
   shippingPinCode String
 
-  items           OrderItem[] // Relation: An order has many items
+  items           OrderItem[]
+
+  userId          String?   // User who placed the order
+  user            User?     @relation(fields: [userId], references: [id], onDelete: SetNull) // If user is deleted, set userId to null
+
+  @@index([userId])
 }
 
 model OrderItem {
-  id          String   @id @default(cuid()) // Unique ID for each order item entry
-  quantity    Int
-  price       Float    // Price of the medicine at the time of purchase
+  id        String   @id @default(cuid())
+  quantity  Int
+  price     Float    // Price of the medicine at the time of purchase
 
-  orderId     String
-  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade) // if Order deleted, items are deleted
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
-  medicineId  String
-  medicine    Medicine @relation(fields: [medicineId], references: [id]) // onDelete: Restrict (default) - prevent deleting medicine if in an order
+  medicineId String
+  medicine  Medicine @relation(fields: [medicineId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
   @@index([medicineId])
-  // If you want to ensure that a specific medicine appears only once per order,
-  // you could add a composite unique constraint:
-  // @@unique([orderId, medicineId])
-  // However, this depends on how you handle cart additions (e.g., incrementing quantity vs. new line item).
-  // For now, allowing multiple lines for the same medicine (if cart logic permits) is fine.
 }
 
 enum OrderStatus {

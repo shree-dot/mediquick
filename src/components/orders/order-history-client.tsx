@@ -3,33 +3,46 @@
 
 import type { Order } from '@/types';
 import { OrderSummaryCard } from './order-summary-card';
-import { useEffect, useState } from 'react';
-// Removed: import { getOrderHistory } from '@/lib/data'; // No longer needed for initial fetch
+import { useEffect, useState, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
-import { ListOrdered, Loader2 } from 'lucide-react';
+import { ListOrdered, Loader2, AlertTriangle, UserCircle } from 'lucide-react';
+import { useAuth } from '@/contexts/auth-context';
+import { getUserOrdersAction } from '@/lib/actions';
+import { toast } from '@/hooks/use-toast';
 
-interface OrderHistoryClientProps {
-  initialOrders: Order[]; // Prop to receive initial orders
-}
+// No longer need initialOrders prop
+// interface OrderHistoryClientProps {
+//   initialOrders: Order[];
+// }
 
-export function OrderHistoryClient({ initialOrders }: OrderHistoryClientProps) {
-  const [orders, setOrders] = useState<Order[]>(initialOrders); // Initialize with prop
-  const [loading, setLoading] = useState(false); // No longer loading initially if data is passed
+export function OrderHistoryClient() {
+  const { currentUser, isLoading: authLoading } = useAuth();
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(true); // Start with loading true
 
-  // useEffect for fetching can be removed if initialOrders is always provided
-  // and if there's no need for client-side re-fetching.
-  // If client-side re-fetching is desired (e.g., after a certain interval or action),
-  // you might keep a modified version of useEffect. For now, we rely on initial props.
+  const fetchOrders = useCallback(async () => {
+    if (currentUser) {
+      setLoading(true);
+      const result = await getUserOrdersAction(currentUser.id);
+      if (result.success && result.orders) {
+        setOrders(result.orders.sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime()));
+      } else {
+        toast({ title: "Error fetching orders", description: result.error || "Could not load your order history.", variant: "destructive" });
+        setOrders([]); // Clear orders on error
+      }
+      setLoading(false);
+    } else {
+      setOrders([]); // Clear orders if no user
+      setLoading(false);
+    }
+  }, [currentUser]);
 
   useEffect(() => {
-    // Sort initial orders (if not already sorted by the server function)
-    // The Prisma query in getOrderHistory already sorts by date descending.
-    // This ensures client-side state matches that sort order if initialOrders is not sorted.
-    const sortedInitialOrders = [...initialOrders].sort((a, b) => new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime());
-    setOrders(sortedInitialOrders);
-  }, [initialOrders]);
-
+    if (!authLoading) { // Only fetch when auth state is resolved
+        fetchOrders();
+    }
+  }, [currentUser, authLoading, fetchOrders]);
 
   const handleOrderStatusUpdate = (updatedOrder: Order) => {
     setOrders(prevOrders =>
@@ -38,8 +51,27 @@ export function OrderHistoryClient({ initialOrders }: OrderHistoryClientProps) {
     );
   };
 
-  // Removed initial loading state check as data comes via props
-  // if (loading) { ... } 
+  if (authLoading || (loading && currentUser) ) {
+     return (
+        <div className="flex flex-col items-center justify-center py-12">
+            <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
+            <p className="text-muted-foreground">Loading your orders...</p>
+        </div>
+      );
+  }
+
+  if (!currentUser) {
+    return (
+      <div className="text-center py-12">
+        <UserCircle className="mx-auto h-24 w-24 text-muted-foreground mb-6" />
+        <h2 className="text-2xl font-semibold mb-4">Please Login</h2>
+        <p className="text-muted-foreground mb-6">Login to view your order history.</p>
+        <Button asChild>
+          <Link href="/login">Login</Link>
+        </Button>
+      </div>
+    );
+  }
 
   if (orders.length === 0) {
     return (
@@ -57,18 +89,12 @@ export function OrderHistoryClient({ initialOrders }: OrderHistoryClientProps) {
   return (
     <div className="space-y-8">
       <h1 className="text-3xl font-bold">Your Order History</h1>
-      {loading && ( // Show loader if any subsequent client-side loading is implemented
-         <div className="flex flex-col items-center justify-center py-12">
-            <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
-            <p className="text-muted-foreground">Refreshing orders...</p>
-        </div>
-      )}
       <div className="space-y-6">
         {orders.map(order => (
-          <OrderSummaryCard 
-            key={order.id} 
-            order={order} 
-            onStatusChange={handleOrderStatusUpdate} 
+          <OrderSummaryCard
+            key={order.id}
+            order={order}
+            onStatusChange={handleOrderStatusUpdate}
           />
         ))}
       </div>
