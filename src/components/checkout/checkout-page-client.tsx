@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCart } from "@/contexts/cart-context";
 import { placeOrderAction } from "@/lib/actions";
-import { saveOrder } from "@/lib/data"; // Import the client-side saveOrder function
+// Removed: import { saveOrder } from "@/lib/data"; // No longer needed here
 import { toast } from "@/hooks/use-toast";
 import { useRouter } from "next/navigation";
 import type { ShippingDetails, Order } from "@/types"; // Import Order type
@@ -63,11 +63,14 @@ export function CheckoutPageClient() {
       formData.append(key, value);
     });
 
+    // The placeOrderAction now handles saving to the database.
+    // It will return the order object fetched from the database.
     const result = await placeOrderAction(cartState.items, formData);
     setIsSubmitting(false);
 
     if (result.success && result.order) {
-      saveOrder(result.order); // Save the order to localStorage client-side
+      // The order is already saved to the database by placeOrderAction.
+      // No longer need to call saveOrder(result.order); here.
       toast({
         title: "Order Placed Successfully!",
         description: `Your order ID is ${result.order.id}.`,
@@ -87,7 +90,7 @@ export function CheckoutPageClient() {
       } else {
         toast({
           title: "Order Failed",
-          description: result.order ? "Failed to save order locally." : "An unexpected error occurred. Please try again.",
+          description: "An unexpected error occurred. Please try again.", // Simplified error message
           variant: "destructive",
         });
       }
