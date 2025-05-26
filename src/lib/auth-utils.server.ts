@@ -1,23 +1,14 @@
 
 // src/lib/auth-utils.server.ts
 import { cookies } from 'next/headers';
-import type { User } from '@prisma/client'; // Assuming User type from Prisma
+import type { User } from '@prisma/client';
+import prisma from '@/lib/db'; // Import Prisma client
 
 const USER_STORAGE_KEY = 'mediQuickCurrentUser'; // Must match AuthProvider
 
 /**
  * Retrieves the current user from cookies on the server side.
- * This is a simplified way to access "session" data without a full auth library.
- * Relies on AuthProvider setting user data in localStorage, which is then
- * assumed to be mirrored or made accessible via cookies if needed server-side.
- *
- * IMPORTANT: For this to work robustly server-side, you'd typically have middleware
- * that reads from localStorage (on client navigation) or a login mechanism that
- * sets an HTTP-only cookie that the server can read.
- *
- * This basic version just checks a cookie that might be set by client-side JS,
- * or you might adapt it if you implement a cookie-based session.
- * For now, it simulates getting user from a "session" cookie.
+ * Validates the user against the database.
  */
 export async function getServerSessionUser(): Promise<User | null> {
   const cookieStore = cookies();
@@ -25,18 +16,32 @@ export async function getServerSessionUser(): Promise<User | null> {
 
   if (userCookie && userCookie.value) {
     try {
-      const user: User = JSON.parse(userCookie.value);
-      // You might want to re-validate this user against the DB here for security
-      // For example: const dbUser = await prisma.user.findUnique({ where: { id: user.id } });
-      // if (!dbUser) return null;
-      return user;
+      const potentialUser: Partial<User> = JSON.parse(userCookie.value);
+      
+      // Validate essential fields and check against DB
+      if (potentialUser && potentialUser.id && potentialUser.email) {
+        const dbUser = await prisma.user.findUnique({ 
+          where: { id: potentialUser.id } 
+        });
+        
+        // Ensure user exists in DB and email matches (basic validation)
+        if (dbUser && dbUser.email === potentialUser.email) {
+          return dbUser;
+        } else {
+          // User in cookie doesn't match DB or doesn't exist, clear the invalid cookie
+          // Note: Modifying cookies directly here is not ideal in a strict server component context
+          // This action should ideally happen in middleware or an API route after redirecting.
+          // For now, we'll just return null. The client-side AuthProvider will eventually clear its side.
+          console.warn(`User ID ${potentialUser.id} from cookie not found or email mismatch in DB.`);
+          return null;
+        }
+      }
+      return null;
     } catch (error) {
-      console.error("Error parsing user cookie:", error);
+      console.error("Error parsing or validating user cookie:", error);
+      // Consider clearing the cookie here too if possible, similar to above.
       return null;
     }
   }
-  // Fallback or if you directly want to use localStorage from AuthProvider (only works client-side for that provider)
-  // This function, being server-side, cannot access client's localStorage directly.
-  // If AuthProvider solely uses localStorage, this server function will only find user if a cookie is also set.
   return null;
 }
