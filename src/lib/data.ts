@@ -132,3 +132,30 @@ export async function getOrderById(orderId: string): Promise<Order | undefined> 
         resolve(order);
     });
 }
+
+// Updates the status of an order in localStorage - MUST be called client-side
+export async function updateOrderStatus(orderId: string, newStatus: Order['status']): Promise<Order | null> {
+  if (typeof window === 'undefined') {
+    console.warn("Attempted to update order status in localStorage in a non-browser environment.");
+    return null;
+  }
+
+  try {
+    const orders = await getOrderHistory();
+    const orderIndex = orders.findIndex(o => o.id === orderId);
+
+    if (orderIndex === -1) {
+      console.warn(`Order with ID ${orderId} not found for status update.`);
+      return null;
+    }
+
+    orders[orderIndex].status = newStatus;
+    orders[orderIndex].orderDate = new Date().toISOString(); // Optionally update order date to reflect change time
+
+    localStorage.setItem(MOCK_ORDERS_STORAGE_KEY, JSON.stringify(orders));
+    return orders[orderIndex];
+  } catch (error) {
+    console.error(`Failed to update status for order ${orderId}:`, error);
+    return null;
+  }
+}
