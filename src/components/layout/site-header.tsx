@@ -2,7 +2,7 @@
 "use client";
 
 import Link from 'next/link';
-import { ShoppingCart, Pill, ListOrdered, Activity, LogIn, LogOut, UserCircle, BarChart3 } from 'lucide-react';
+import { ShoppingCart, Pill, ListOrdered, Activity, LogIn, LogOut, UserCircle, BarChart3, Stethoscope, LibraryBig } from 'lucide-react'; // Added Stethoscope, LibraryBig
 import { Button } from '@/components/ui/button';
 import { AppLogo } from '@/components/icons/app-logo';
 import { useCart } from '@/contexts/cart-context';
@@ -24,12 +24,18 @@ export function SiteHeader() {
 
   const navItems = [
     { href: '/', label: 'Medicines', icon: Pill },
+    { href: '/doctors', label: 'Doctors', icon: Stethoscope }, // New Doctors link
     { href: '/health-checker', label: 'Health Checker', icon: Activity },
-    { href: '/insights', label: 'Insights', icon: BarChart3 }, // New Insights link
+    { href: '/insights', label: 'Insights', icon: BarChart3 },
   ];
 
   if (currentUser) {
-    navItems.splice(2,0, { href: '/orders', label: 'My Orders', icon: ListOrdered }); // Insert My Orders if logged in
+    // Insert user-specific links after 'Medicines'
+    const userSpecificLinks = [
+      { href: '/my-consultations', label: 'My Consultations', icon: LibraryBig }, // New Consultations link
+      { href: '/orders', label: 'My Orders', icon: ListOrdered },
+    ];
+    navItems.splice(2, 0, ...userSpecificLinks); 
   }
 
 
@@ -44,11 +50,11 @@ export function SiteHeader() {
         <Link href="/" className="mr-6 flex items-center space-x-2">
           <AppLogo />
         </Link>
-        <nav className="flex flex-1 items-center space-x-1 lg:space-x-2">
+        <nav className="flex flex-1 items-center space-x-0.5 sm:space-x-1 lg:space-x-2">
           {navItems.map((item) => (
-            <Button key={item.label} variant="ghost" asChild className="text-sm font-medium text-muted-foreground hover:text-foreground px-2 sm:px-3">
-              <Link href={item.href}>
-                <item.icon className="mr-1.5 h-4 w-4" />
+            <Button key={item.label} variant="ghost" asChild className="text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground px-1.5 sm:px-2 md:px-3 py-1 h-auto">
+              <Link href={item.href} className="flex items-center">
+                <item.icon className="mr-1 sm:mr-1.5 h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 <span className="hidden sm:inline">{item.label}</span>
                 <span className="sm:hidden" aria-label={item.label}></span>
               </Link>

@@ -9,30 +9,35 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  orders    Order[]
+  id            String    @id @default(cuid())
+  email         String    @unique
+  // Add other user fields like name if desired
+  // name          String?
+
+  orders        Order[] // Relation: A user can have many orders
+  consultations Consultation[] // Relation: A user can schedule many consultations
+  prescriptions Prescription[] // Relation: A user can receive many prescriptions (as a patient)
 }
 
 model Medicine {
-  id            String    @id @default(cuid())
-  name          String
-  price         Float
-  manufacturer  String
-  description   String    @db.Text
-  imageUrl      String
-  stock         Int
-  orderItems    OrderItem[]
+  id                 String             @id @default(cuid())
+  name               String
+  price              Float
+  manufacturer       String
+  description        String             @db.Text
+  imageUrl           String
+  stock              Int
+  orderItems         OrderItem[]
+  prescriptionItems  PrescriptionItem[] // Relation: A medicine can be in many prescription items
 }
 
 model Order {
-  id              String    @id @default(cuid())
-  orderDate       DateTime  @default(now())
+  id              String      @id @default(cuid())
+  userId          String? // Optional: if orders can be placed by guests
+  user            User?       @relation(fields: [userId], references: [id])
+  orderDate       DateTime    @default(now())
   status          OrderStatus @default(Pending)
   totalAmount     Float
-
   shippingName    String
   shippingPhone   String
   shippingEmail   String
@@ -40,25 +45,24 @@ model Order {
   shippingCity    String
   shippingState   String
   shippingPinCode String
-
   items           OrderItem[]
 
-  userId          String?   // User who placed the order
-  user            User?     @relation(fields: [userId], references: [id], onDelete: SetNull) // If user is deleted, set userId to null
+  prescriptionId  String?      @unique // If the order was generated from a prescription
+  prescription    Prescription? @relation(fields: [prescriptionId], references: [id], name: "OrderFromPrescription")
+
 
   @@index([userId])
+  @@index([prescriptionId])
 }
 
 model OrderItem {
-  id        String   @id @default(cuid())
-  quantity  Int
-  price     Float    // Price of the medicine at the time of purchase
-
-  orderId   String
-  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  medicineId String
-  medicine  Medicine @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  id                String   @id @default(cuid())
+  quantity          Int
+  price             Float // Price of the medicine at the time of purchase
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  medicineId        String
+  medicine          Medicine @relation(fields: [medicineId], references: [id])
 
   @@index([orderId])
   @@index([medicineId])
@@ -69,4 +73,74 @@ enum OrderStatus {
   Shipped
   Delivered
   Cancelled
+}
+
+// New Models for Doctor Consultation Flow
+
+model Doctor {
+  id            String    @id @default(cuid())
+  name          String
+  specialty     String
+  email         String    @unique // For login or contact, if needed
+  // Potentially add more fields like bio, photoUrl, etc.
+  consultations Consultation[] // Relation: A doctor can have many consultations
+  prescriptions Prescription[] // Relation: A doctor can issue many prescriptions
+}
+
+model Consultation {
+  id              String    @id @default(cuid())
+  userId          String    // Patient
+  user            User      @relation(fields: [userId], references: [id])
+  doctorId        String
+  doctor          Doctor    @relation(fields: [doctorId], references: [id])
+  scheduledTime   DateTime
+  status          ConsultationStatus @default(Scheduled)
+  notes           String?   @db.Text // Doctor's notes during/after consultation
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  prescription    Prescription? // A consultation might result in one prescription
+
+  @@index([userId])
+  @@index([doctorId])
+}
+
+enum ConsultationStatus {
+  Scheduled
+  Completed
+  CancelledByPatient
+  CancelledByDoctor
+}
+
+model Prescription {
+  id              String    @id @default(cuid())
+  consultationId  String    @unique // Each prescription belongs to one consultation
+  consultation    Consultation @relation(fields: [consultationId], references: [id])
+  doctorId        String
+  doctor          Doctor    @relation(fields: [doctorId], references: [id])
+  userId          String    // Patient who receives the prescription
+  user            User      @relation(fields: [userId], references: [id])
+  issueDate       DateTime  @default(now())
+  notes           String?   @db.Text // General notes for the prescription by the doctor
+  items           PrescriptionItem[]
+  order           Order?    @relation(name: "OrderFromPrescription") // If an order was created from this prescription
+
+  @@index([consultationId])
+  @@index([doctorId])
+  @@index([userId])
+}
+
+model PrescriptionItem {
+  id              String      @id @default(cuid())
+  prescriptionId  String
+  prescription    Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  medicineId      String
+  medicine        Medicine    @relation(fields: [medicineId], references: [id])
+  dosage          String      // e.g., "1 tablet twice a day"
+  duration        String      // e.g., "7 days"
+  quantity        Int         // Suggested quantity based on dosage and duration
+  notes           String?     // Specific notes for this medicine
+
+  @@index([prescriptionId])
+  @@index([medicineId])
 }

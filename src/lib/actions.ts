@@ -1,7 +1,16 @@
 
 "use server";
 
-import type { CartItem, Order as AppOrderType, ShippingDetails as AppShippingDetails, BestSellingMedicineReportItem, ProductAffinityReportItem, Medicine } from "@/types";
+import type {
+  CartItem,
+  Order as AppOrderType,
+  BestSellingMedicineReportItem,
+  ProductAffinityReportItem,
+  Medicine,
+  Doctor as AppDoctorType,
+  Consultation as AppConsultationType,
+  Prescription as AppPrescriptionType
+} from "@/types";
 import type { User } from "@prisma/client";
 import { z } from "zod";
 import {
@@ -11,7 +20,13 @@ import {
   getOrderHistory as getOrderHistoryFromDb,
   getBestSellingMedicines as getBestSellingMedicinesFromDb,
   getProductAffinity as getProductAffinityFromDb,
-  getMedicines as getAllMedicinesFromDb, // For fetching all medicines
+  getMedicines as getAllMedicinesFromDb,
+  getAllDoctors as getAllDoctorsFromDb,
+  scheduleConsultationInDb,
+  getUserConsultations as getUserConsultationsFromDb,
+  getConsultationById as getConsultationByIdFromDb,
+  createPrescriptionInDb,
+  getPrescriptionById as getPrescriptionByIdFromDb,
 } from "./data";
 import { healthChecker as callHealthCheckerAI } from "@/ai/flows/health-checker";
 
@@ -48,7 +63,8 @@ type ValidatedShippingDetails = z.infer<typeof ShippingDetailsSchema>;
 export async function placeOrderAction(
   cartItems: CartItem[],
   formData: FormData,
-  userId?: string | null
+  userId?: string | null,
+  prescriptionId?: string | null,
 ): Promise<{ success: boolean; order?: AppOrderType; errors?: z.ZodIssue[] }> {
   const rawFormData = Object.fromEntries(formData.entries());
   const validationResult = ShippingDetailsSchema.safeParse(rawFormData);
@@ -56,30 +72,26 @@ export async function placeOrderAction(
   if (!validationResult.success) {
     return { success: false, errors: validationResult.error.issues };
   }
-
   if (!cartItems || cartItems.length === 0) {
     return { success: false, errors: [{ path: ["cart"], message: "Cart is empty", code: "custom" }] };
   }
-
   const shippingDetails: ValidatedShippingDetails = validationResult.data;
 
   try {
-    const orderFromDb = await createOrderInDb(cartItems, shippingDetails, userId);
-
+    const orderFromDb = await createOrderInDb(cartItems, shippingDetails, userId, prescriptionId);
     if (!orderFromDb) {
       return { success: false, errors: [{ path: ["database"], message: "Could not save order to the database.", code: "custom" }] };
     }
     return { success: true, order: orderFromDb };
-
   } catch (error) {
     console.error("Order Placement Action Error:", error);
     return {
-        success: false,
-        errors: [{
-            path: ["general"],
-            message: "An unexpected error occurred while placing the order. Please try again.",
-            code: "custom"
-        }]
+      success: false,
+      errors: [{
+        path: ["general"],
+        message: "An unexpected error occurred while placing the order. Please try again.",
+        code: "custom"
+      }]
     };
   }
 }
@@ -116,7 +128,6 @@ export async function getUserOrdersAction(userId: string, searchTerm?: string): 
   }
 }
 
-
 // --- Health Checker Action ---
 export async function healthCheckAction(
   medicineNames: string[]
@@ -124,7 +135,6 @@ export async function healthCheckAction(
   if (!medicineNames || medicineNames.length === 0) {
     return { success: false, error: "Please provide at least one medicine name." };
   }
-
   try {
     const result = await callHealthCheckerAI({ orderContents: medicineNames });
     return { success: true, data: result };
@@ -160,10 +170,84 @@ export async function getProductAffinityAction(targetMedicineId: string, limit?:
 
 export async function getAllMedicinesAction(): Promise<{ success: boolean; data?: Medicine[]; error?: string }> {
   try {
-    const data = await getAllMedicinesFromDb(); // Uses existing getMedicines without search term
+    const data = await getAllMedicinesFromDb();
     return { success: true, data };
   } catch (error) {
     console.error("Error fetching all medicines:", error);
     return { success: false, error: "Failed to fetch medicines list." };
   }
+}
+
+// --- Doctor & Consultation Actions ---
+export async function fetchAllDoctorsAction(): Promise<{ success: boolean; doctors?: AppDoctorType[]; error?: string }> {
+  try {
+    const doctors = await getAllDoctorsFromDb();
+    return { success: true, doctors };
+  } catch (error) {
+    return { success: false, error: "Failed to fetch doctors." };
+  }
+}
+
+export async function scheduleConsultationAction(
+  userId: string,
+  doctorId: string,
+  scheduledTime: Date
+): Promise<{ success: boolean; consultation?: AppConsultationType; error?: string }> {
+  try {
+    const consultation = await scheduleConsultationInDb(userId, doctorId, scheduledTime);
+    if (!consultation) {
+      return { success: false, error: "Failed to schedule consultation." };
+    }
+    return { success: true, consultation };
+  } catch (error) {
+    return { success: false, error: "An error occurred while scheduling consultation." };
+  }
+}
+
+export async function fetchUserConsultationsAction(userId: string): Promise<{ success: boolean; consultations?: AppConsultationType[]; error?: string }> {
+  try {
+    const consultations = await getUserConsultationsFromDb(userId);
+    return { success: true, consultations };
+  } catch (error) {
+    return { success: false, error: "Failed to fetch user consultations." };
+  }
+}
+
+export async function fetchConsultationDetailsAction(consultationId: string): Promise<{ success: boolean; consultation?: AppConsultationType; error?: string }> {
+    try {
+        const consultation = await getConsultationByIdFromDb(consultationId);
+        if(!consultation) return {success: false, error: "Consultation not found."};
+        return {success: true, consultation};
+    } catch (error) {
+        return { success: false, error: "Failed to fetch consultation details."};
+    }
+}
+
+
+export async function createPrescriptionAction(
+  consultationId: string,
+  doctorId: string,
+  userId: string,
+  items: Array<{ medicineId: string; dosage: string; duration: string; quantity: number; notes?: string }>,
+  generalNotes?: string
+): Promise<{ success: boolean; prescription?: AppPrescriptionType; error?: string }> {
+  try {
+    const prescription = await createPrescriptionInDb(consultationId, doctorId, userId, items, generalNotes);
+    if (!prescription) {
+      return { success: false, error: "Failed to create prescription." };
+    }
+    return { success: true, prescription };
+  } catch (error) {
+    return { success: false, error: "An error occurred while creating prescription." };
+  }
+}
+
+export async function fetchPrescriptionDetailsAction(prescriptionId: string): Promise<{ success: boolean; prescription?: AppPrescriptionType; error?: string }> {
+    try {
+        const prescription = await getPrescriptionByIdFromDb(prescriptionId);
+        if(!prescription) return {success: false, error: "Prescription not found."};
+        return {success: true, prescription};
+    } catch (error) {
+        return { success: false, error: "Failed to fetch prescription details."};
+    }
 }

@@ -1,7 +1,19 @@
 
-import type { Medicine, Order as AppOrderType, CartItem, ShippingDetails, BestSellingMedicineReportItem, ProductAffinityReportItem } from '@/types';
+import type {
+  Medicine,
+  Order as AppOrderType,
+  CartItem,
+  ShippingDetails,
+  BestSellingMedicineReportItem,
+  ProductAffinityReportItem,
+  Doctor as AppDoctorType,
+  Consultation as AppConsultationType,
+  ConsultationStatus as AppConsultationStatus,
+  Prescription as AppPrescriptionType,
+  PrescriptionItemDetails,
+} from '@/types';
 import prisma from '@/lib/db';
-import type { OrderStatus as PrismaOrderStatus, User, Prisma } from '@prisma/client';
+import type { User, OrderStatus as PrismaOrderStatus, Prisma, ConsultationStatus as PrismaConsultationStatus, Doctor } from '@prisma/client';
 
 // --- User Functions ---
 export async function findUserByEmailOrCreate(email: string): Promise<User | null> {
@@ -22,17 +34,16 @@ export async function findUserByEmailOrCreate(email: string): Promise<User | nul
   }
 }
 
-
 // --- Medicine Functions (using Prisma) ---
 export async function getMedicines(searchTerm?: string): Promise<Medicine[]> {
   try {
     const whereClause: Prisma.MedicineWhereInput = {};
     if (searchTerm && searchTerm.trim() !== "") {
-      const term = searchTerm.trim(); // Use the trimmed term
+      const term = searchTerm.trim();
       whereClause.OR = [
-        { name: { contains: term /* removed: mode: 'insensitive' */ } },
-        { description: { contains: term /* removed: mode: 'insensitive' */ } },
-        { manufacturer: { contains: term /* removed: mode: 'insensitive' */ } },
+        { name: { contains: term } },
+        { description: { contains: term } },
+        { manufacturer: { contains: term } },
       ];
     }
 
@@ -61,7 +72,7 @@ export async function getMedicineById(id: string): Promise<Medicine | undefined>
     return {
       ...medicineFromDb,
       price: Number(medicineFromDb.price),
-     };
+    };
   } catch (error) {
     console.error(`Database Error: Failed to fetch medicine with ID ${id}:`, error);
     return undefined;
@@ -71,12 +82,13 @@ export async function getMedicineById(id: string): Promise<Medicine | undefined>
 // --- Order Functions (using Prisma) ---
 function mapPrismaOrderToAppOrderType(
   prismaOrder: Prisma.OrderGetPayload<{
-    include: { items: { include: { medicine: true } }; user?: true };
+    include: { items: { include: { medicine: true } }; user?: true; prescription?: true };
   }>
 ): AppOrderType {
   if (!prismaOrder) return null as unknown as AppOrderType;
   return {
     id: prismaOrder.id,
+    userId: prismaOrder.userId,
     orderDate: prismaOrder.orderDate.toISOString(),
     status: prismaOrder.status as AppOrderType['status'],
     totalAmount: Number(prismaOrder.totalAmount),
@@ -92,22 +104,22 @@ function mapPrismaOrderToAppOrderType(
     items: prismaOrder.items.map((orderItem) => ({
       id: orderItem.medicine.id,
       name: orderItem.medicine.name,
-      price: Number(orderItem.price), // Price at time of purchase
+      price: Number(orderItem.price),
       manufacturer: orderItem.medicine.manufacturer,
       description: orderItem.medicine.description,
       imageUrl: orderItem.medicine.imageUrl,
-      stock: orderItem.medicine.stock, // Current stock
+      stock: orderItem.medicine.stock,
       quantity: orderItem.quantity,
     })),
-    // userId: prismaOrder.userId || undefined, // Include userId if present
+    prescriptionId: prismaOrder.prescriptionId,
   };
 }
-
 
 export async function createOrderInDb(
   cartItems: CartItem[],
   shippingDetails: ShippingDetails,
-  userId?: string | null // Optional userId
+  userId?: string | null,
+  prescriptionId?: string | null
 ): Promise<AppOrderType | null> {
   const totalAmount = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
@@ -128,6 +140,9 @@ export async function createOrderInDb(
       if (userId) {
         orderData.user = { connect: { id: userId } };
       }
+      if (prescriptionId) {
+        orderData.prescription = { connect: { id: prescriptionId } };
+      }
 
       const order = await tx.order.create({ data: orderData });
 
@@ -145,12 +160,9 @@ export async function createOrderInDb(
       return tx.order.findUnique({
         where: { id: order.id },
         include: {
-          items: {
-            include: {
-              medicine: true,
-            },
-          },
-          user: true, // Include user if you want to return user info with the order
+          items: { include: { medicine: true } },
+          user: true,
+          prescription: true,
         },
       });
     });
@@ -164,70 +176,58 @@ export async function createOrderInDb(
   }
 }
 
-export async function getOrderHistory(userId: string, searchTerm?: string): Promise<AppOrderType[]> {
+export async function getOrderHistory(userId?: string | null, searchTerm?: string): Promise<AppOrderType[]> {
   try {
-    const whereClause: Prisma.OrderWhereInput = { userId };
+    const whereClause: Prisma.OrderWhereInput = {};
+    if (userId) {
+      whereClause.userId = userId;
+    }
 
     if (searchTerm && searchTerm.trim() !== "") {
       const term = searchTerm.trim();
-      whereClause.OR = [
+      const searchConditions: Prisma.OrderWhereInput[] = [
         { id: { contains: term } },
         { shippingName: { contains: term } },
         { shippingEmail: { contains: term } },
-        {
-          items: {
-            some: {
-              medicine: {
-                name: {
-                  contains: term,
-                },
-              },
-            },
-          },
-        },
+        { items: { some: { medicine: { name: { contains: term } } } } },
       ];
+      if(whereClause.OR) {
+        whereClause.AND = [{OR: whereClause.OR}, {OR: searchConditions}];
+        delete whereClause.OR;
+      } else {
+        whereClause.OR = searchConditions;
+      }
     }
 
     const ordersFromDb = await prisma.order.findMany({
       where: whereClause,
-      orderBy: {
-        orderDate: 'desc',
-      },
+      orderBy: { orderDate: 'desc' },
       include: {
-        items: {
-          include: {
-            medicine: true,
-          },
-        },
-        // user: true, // if you need user details with each order history item
+        items: { include: { medicine: true } },
+        user: true,
+        prescription: true,
       },
     });
-    return ordersFromDb.map(order => mapPrismaOrderToAppOrderType(order as any)); // Cast as any to satisfy map function
+    return ordersFromDb.map(order => mapPrismaOrderToAppOrderType(order));
   } catch (error) {
-    console.error(`Database Error: Failed to fetch order history for user ${userId}:`, error);
+    console.error(`Database Error: Failed to fetch order history for user ${userId || 'all users'}:`, error);
     return [];
   }
 }
-
 
 export async function getOrderById(orderId: string): Promise<AppOrderType | undefined> {
   try {
     const orderFromDb = await prisma.order.findUnique({
       where: { id: orderId },
       include: {
-        items: {
-          include: {
-            medicine: true,
-          },
-        },
-        // user: true,
+        items: { include: { medicine: true } },
+        user: true,
+        prescription: true,
       },
     });
 
-    if (!orderFromDb) {
-      return undefined;
-    }
-    return mapPrismaOrderToAppOrderType(orderFromDb as any); // Cast as any
+    if (!orderFromDb) return undefined;
+    return mapPrismaOrderToAppOrderType(orderFromDb);
   } catch (error) {
     console.error(`Database Error: Failed to fetch order with ID ${orderId}:`, error);
     return undefined;
@@ -238,24 +238,16 @@ export async function updateOrderStatusInDb(orderId: string, newStatus: AppOrder
   try {
     const updatedPrismaOrder = await prisma.order.update({
       where: { id: orderId },
-      data: {
-        status: newStatus as PrismaOrderStatus,
-      },
+      data: { status: newStatus as PrismaOrderStatus },
       include: {
-        items: {
-          include: {
-            medicine: true,
-          },
-        },
-        // user: true,
+        items: { include: { medicine: true } },
+        user: true,
+        prescription: true,
       },
     });
 
-    if (!updatedPrismaOrder) {
-      console.warn(`Order with ID ${orderId} not found for status update or update failed.`);
-      return null;
-    }
-    return mapPrismaOrderToAppOrderType(updatedPrismaOrder as any); // Cast as any
+    if (!updatedPrismaOrder) return null;
+    return mapPrismaOrderToAppOrderType(updatedPrismaOrder);
   } catch (error) {
     console.error(`Database Error: Failed to update status for order ${orderId}:`, error);
     return null;
@@ -267,34 +259,18 @@ export async function getBestSellingMedicines(limit: number = 10): Promise<BestS
   try {
     const aggregatedItems = await prisma.orderItem.groupBy({
       by: ['medicineId'],
-      _sum: {
-        quantity: true,
-      },
-      orderBy: {
-        _sum: {
-          quantity: 'desc',
-        },
-      },
+      _sum: { quantity: true },
+      orderBy: { _sum: { quantity: 'desc' } },
       take: limit,
     });
 
-    if (!aggregatedItems || aggregatedItems.length === 0) {
-      return [];
-    }
+    if (!aggregatedItems || aggregatedItems.length === 0) return [];
 
     const medicineIds = aggregatedItems.map(item => item.medicineId);
     const medicines = await prisma.medicine.findMany({
-      where: {
-        id: { in: medicineIds },
-      },
-      select: {
-        id: true,
-        name: true,
-        manufacturer: true,
-        imageUrl: true,
-      },
+      where: { id: { in: medicineIds } },
+      select: { id: true, name: true, manufacturer: true, imageUrl: true },
     });
-
     const medicineMap = new Map(medicines.map(med => [med.id, med]));
 
     const report = aggregatedItems.map(item => {
@@ -306,12 +282,7 @@ export async function getBestSellingMedicines(limit: number = 10): Promise<BestS
         imageUrl: medicineDetails?.imageUrl,
         totalQuantitySold: item._sum.quantity || 0,
       };
-    });
-
-    // Sort again based on original order from groupBy as findMany doesn't guarantee order
-    report.sort((a,b) => (aggregatedItems.find(agg => agg.medicineId === a.medicineId)?._sum.quantity || 0) < (aggregatedItems.find(agg => agg.medicineId === b.medicineId)?._sum.quantity || 0) ? 1 : -1 )
-
-
+    }).sort((a, b) => b.totalQuantitySold - a.totalQuantitySold);
     return report;
   } catch (error) {
     console.error("Database Error: Failed to fetch best-selling medicines:", error);
@@ -321,57 +292,28 @@ export async function getBestSellingMedicines(limit: number = 10): Promise<BestS
 
 export async function getProductAffinity(targetMedicineId: string, limit: number = 5): Promise<ProductAffinityReportItem[]> {
   try {
-    // Find orders containing the target medicine
     const ordersWithTargetMedicine = await prisma.order.findMany({
-      where: {
-        items: {
-          some: {
-            medicineId: targetMedicineId,
-          },
-        },
-      },
-      include: {
-        items: {
-          select: {
-            medicineId: true,
-            // Optionally include medicine details if needed here, or fetch later
-            medicine: {
-              select: { name: true, imageUrl: true }
-            }
-          },
-        },
-      },
+      where: { items: { some: { medicineId: targetMedicineId } } },
+      include: { items: { include: { medicine: true } } },
     });
 
-    if (ordersWithTargetMedicine.length === 0) {
-      return [];
-    }
+    if (ordersWithTargetMedicine.length === 0) return [];
 
     const coPurchasedCounts: Record<string, { name: string; imageUrl?: string; count: number }> = {};
-
     ordersWithTargetMedicine.forEach(order => {
-      // Check if the order actually contains more than one distinct item type.
-      // If an order only has the target medicine (possibly multiple quantities), it doesn't offer affinity info.
       const distinctItemsInOrder = new Set(order.items.map(item => item.medicineId));
-      if (distinctItemsInOrder.size <= 1) {
-        return; // Skip this order if it only contains the target or is empty otherwise
-      }
-
+      if (distinctItemsInOrder.size <= 1) return;
       order.items.forEach(item => {
         if (item.medicineId !== targetMedicineId) {
           if (!coPurchasedCounts[item.medicineId]) {
-            coPurchasedCounts[item.medicineId] = {
-              name: item.medicine.name,
-              imageUrl: item.medicine.imageUrl,
-              count: 0
-            };
+            coPurchasedCounts[item.medicineId] = { name: item.medicine.name, imageUrl: item.medicine.imageUrl, count: 0 };
           }
           coPurchasedCounts[item.medicineId].count++;
         }
       });
     });
 
-    const affinityReport = Object.entries(coPurchasedCounts)
+    return Object.entries(coPurchasedCounts)
       .map(([medicineId, data]) => ({
         medicineId,
         name: data.name,
@@ -380,10 +322,190 @@ export async function getProductAffinity(targetMedicineId: string, limit: number
       }))
       .sort((a, b) => b.coPurchaseCount - a.coPurchaseCount)
       .slice(0, limit);
-
-    return affinityReport;
   } catch (error) {
     console.error("Database Error: Failed to fetch product affinity:", error);
     return [];
+  }
+}
+
+// --- Doctor & Consultation Data Functions ---
+
+export async function getAllDoctors(): Promise<AppDoctorType[]> {
+  try {
+    const doctors = await prisma.doctor.findMany({
+      orderBy: { name: 'asc' },
+    });
+    return doctors;
+  } catch (error) {
+    console.error("Database Error: Failed to fetch doctors:", error);
+    return [];
+  }
+}
+
+export async function scheduleConsultationInDb(
+  userId: string,
+  doctorId: string,
+  scheduledTime: Date
+): Promise<AppConsultationType | null> {
+  try {
+    const consultation = await prisma.consultation.create({
+      data: {
+        userId,
+        doctorId,
+        scheduledTime,
+        status: 'Scheduled' as PrismaConsultationStatus,
+      },
+      include: { user: {select: {id: true, email: true}}, doctor: true },
+    });
+    return {
+      ...consultation,
+      scheduledTime: consultation.scheduledTime.toISOString(),
+      createdAt: consultation.createdAt.toISOString(),
+      updatedAt: consultation.updatedAt.toISOString(),
+      status: consultation.status as AppConsultationStatus,
+    };
+  } catch (error) {
+    console.error("Database Error: Failed to schedule consultation:", error);
+    return null;
+  }
+}
+
+export async function getUserConsultations(userId: string): Promise<AppConsultationType[]> {
+  try {
+    const consultations = await prisma.consultation.findMany({
+      where: { userId },
+      orderBy: { scheduledTime: 'desc' },
+      include: { user: {select: {id: true, email: true}}, doctor: true },
+    });
+    return consultations.map(c => ({
+      ...c,
+      scheduledTime: c.scheduledTime.toISOString(),
+      createdAt: c.createdAt.toISOString(),
+      updatedAt: c.updatedAt.toISOString(),
+      status: c.status as AppConsultationStatus,
+    }));
+  } catch (error) {
+    console.error("Database Error: Failed to fetch user consultations:", error);
+    return [];
+  }
+}
+
+export async function getConsultationById(consultationId: string): Promise<AppConsultationType | null> {
+    try {
+        const consultation = await prisma.consultation.findUnique({
+            where: {id: consultationId},
+            include: { user: {select: {id: true, email: true}}, doctor: true, prescription: true },
+        });
+        if (!consultation) return null;
+        return {
+            ...consultation,
+            scheduledTime: consultation.scheduledTime.toISOString(),
+            createdAt: consultation.createdAt.toISOString(),
+            updatedAt: consultation.updatedAt.toISOString(),
+            status: consultation.status as AppConsultationStatus,
+            prescriptionId: consultation.prescription?.id || null,
+        };
+    } catch (error) {
+        console.error("Database Error: Failed to fetch consultation by ID:", error);
+        return null;
+    }
+}
+
+
+export async function createPrescriptionInDb(
+  consultationId: string,
+  doctorId: string,
+  userId: string,
+  items: Array<{ medicineId: string; dosage: string; duration: string; quantity: number; notes?: string }>,
+  generalNotes?: string
+): Promise<AppPrescriptionType | null> {
+  try {
+    const prescription = await prisma.prescription.create({
+      data: {
+        consultationId,
+        doctorId,
+        userId,
+        notes: generalNotes,
+        items: {
+          create: items.map(item => ({
+            medicineId: item.medicineId,
+            dosage: item.dosage,
+            duration: item.duration,
+            quantity: item.quantity,
+            notes: item.notes,
+          })),
+        },
+      },
+      include: {
+        doctor: true,
+        user: {select: {id: true, email: true}},
+        items: { include: { medicine: true } },
+      },
+    });
+
+     // Update consultation status to 'Completed'
+    await prisma.consultation.update({
+        where: { id: consultationId },
+        data: { status: 'Completed' as PrismaConsultationStatus },
+    });
+
+
+    return {
+      id: prescription.id,
+      consultationId: prescription.consultationId,
+      doctorId: prescription.doctorId,
+      doctorName: prescription.doctor.name,
+      userId: prescription.userId,
+      patientEmail: prescription.user.email,
+      issueDate: prescription.issueDate.toISOString(),
+      notes: prescription.notes,
+      items: prescription.items.map(item => ({
+        ...item.medicine, // Spread medicine details
+        price: Number(item.medicine.price), // Ensure price is number
+        dosage: item.dosage,
+        duration: item.duration,
+        quantityPrescribed: item.quantity,
+        notes: item.notes,
+      })),
+    };
+  } catch (error) {
+    console.error("Database Error: Failed to create prescription:", error);
+    return null;
+  }
+}
+
+export async function getPrescriptionById(prescriptionId: string): Promise<AppPrescriptionType | null> {
+  try {
+    const prescription = await prisma.prescription.findUnique({
+      where: { id: prescriptionId },
+      include: {
+        doctor: true,
+        user: {select: {id: true, email: true}},
+        items: { include: { medicine: true } },
+      },
+    });
+    if (!prescription) return null;
+
+    return {
+      id: prescription.id,
+      consultationId: prescription.consultationId,
+      doctorId: prescription.doctorId,
+      doctorName: prescription.doctor.name,
+      userId: prescription.userId,
+      patientEmail: prescription.user.email,
+      issueDate: prescription.issueDate.toISOString(),
+      notes: prescription.notes,
+      items: prescription.items.map(item => ({
+        ...item.medicine,
+        price: Number(item.medicine.price),
+        dosage: item.dosage,
+        duration: item.duration,
+        quantityPrescribed: item.quantity,
+        notes: item.notes,
+      })),
+    };
+  } catch (error) {
+    console.error("Database Error: Failed to fetch prescription by ID:", error);
+    return null;
   }
 }
