@@ -4,16 +4,15 @@
 import type { Order } from '@/types';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Package, CalendarDays, Receipt, Pencil } from 'lucide-react'; // Removed DollarSign
+import { Package, CalendarDays, Receipt, Pencil } from 'lucide-react';
 import Image from 'next/image';
-import { Button } from '@/components/ui/button'; 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { updateOrderStatus } from '@/lib/data';
 import { toast } from '@/hooks/use-toast';
+import { updateOrderStatusAction } from '@/lib/actions'; // Import Server Action
 
 interface OrderSummaryCardProps {
   order: Order;
-  onStatusChange: (updatedOrder: Order) => void; // Callback to update parent state
+  onStatusChange: (updatedOrder: Order) => void;
 }
 
 export function OrderSummaryCard({ order, onStatusChange }: OrderSummaryCardProps) {
@@ -40,9 +39,11 @@ export function OrderSummaryCard({ order, onStatusChange }: OrderSummaryCardProp
   const handleStatusUpdate = async (newStatus: Order['status']) => {
     if (newStatus === order.status) return;
 
-    const updatedOrder = await updateOrderStatus(order.id, newStatus);
-    if (updatedOrder) {
-      onStatusChange(updatedOrder); // Notify parent component
+    // Call the Server Action
+    const result = await updateOrderStatusAction(order.id, newStatus);
+
+    if (result.success && result.order) {
+      onStatusChange(result.order); // Notify parent component
       toast({
         title: "Status Updated",
         description: `Order ${order.id} status changed to ${newStatus}.`,
@@ -51,7 +52,7 @@ export function OrderSummaryCard({ order, onStatusChange }: OrderSummaryCardProp
     } else {
       toast({
         title: "Update Failed",
-        description: `Could not update status for order ${order.id}.`,
+        description: result.error || `Could not update status for order ${order.id}.`,
         variant: "destructive",
       });
     }

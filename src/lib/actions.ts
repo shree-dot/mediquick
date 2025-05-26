@@ -3,8 +3,8 @@
 
 import type { CartItem, Order as AppOrderType, ShippingDetails as AppShippingDetails } from "@/types";
 import { z } from "zod";
-import { createOrderInDb } from "./data"; // Import the Prisma-backed function for creating orders
-import { healthChecker as callHealthCheckerAI } from "@/ai/flows/health-checker"; // For healthCheckAction
+import { createOrderInDb, updateOrderStatus as updateOrderStatusInDb } from "./data"; // Renamed import for clarity
+import { healthChecker as callHealthCheckerAI } from "@/ai/flows/health-checker";
 
 const ShippingDetailsSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
@@ -16,7 +16,6 @@ const ShippingDetailsSchema = z.object({
   pinCode: z.string().regex(/^\d{6}$/, "PIN code must be 6 digits"),
 });
 
-// This type is inferred from the Zod schema and matches your AppShippingDetails structure
 type ValidatedShippingDetails = z.infer<typeof ShippingDetailsSchema>;
 
 export async function placeOrderAction(
@@ -34,27 +33,17 @@ export async function placeOrderAction(
     return { success: false, errors: [{ path: ["cart"], message: "Cart is empty", code: "custom" }] };
   }
 
-  // Use the validated data which conforms to AppShippingDetails
   const shippingDetails: AppShippingDetails = validationResult.data;
 
   try {
-    // Call the function to create the order in the database using Prisma
     const orderFromDb = await createOrderInDb(cartItems, shippingDetails);
 
     if (!orderFromDb) {
-      // If order creation in DB failed (createOrderInDb returned null)
-      return { success: false, errors: [{ path: ["database"], message: "Could not save order. Please try again.", code: "custom" }] };
+      return { success: false, errors: [{ path: ["database"], message: "Could not save order to the database.", code: "custom" }] };
     }
-
-    // The 'orderFromDb' object is now the one created in and fetched from the database,
-    // formatted as AppOrderType.
-    // The client-side code (CheckoutPageClient) will use this returned 'order' object
-    // for the confirmation page, without needing to call a separate localStorage save function.
     return { success: true, order: orderFromDb };
 
   } catch (error) {
-    // This catch is for unexpected errors within the action itself,
-    // though createOrderInDb should handle its own specific database errors.
     console.error("Order Placement Action Error:", error);
     return {
         success: false,
@@ -84,4 +73,21 @@ export async function healthCheckAction(
   }
 }
 
-    
+export async function updateOrderStatusAction(
+  orderId: string,
+  newStatus: AppOrderType['status']
+): Promise<{ success: boolean; order?: AppOrderType; error?: string }> {
+  if (!orderId || !newStatus) {
+    return { success: false, error: "Order ID and new status are required." };
+  }
+  try {
+    const updatedOrder = await updateOrderStatusInDb(orderId, newStatus);
+    if (!updatedOrder) {
+      return { success: false, error: `Failed to update order ${orderId}. Order not found or update failed.` };
+    }
+    return { success: true, order: updatedOrder };
+  } catch (error) {
+    console.error(`Error updating order status for ${orderId}:`, error);
+    return { success: false, error: "An unexpected error occurred while updating order status." };
+  }
+}
