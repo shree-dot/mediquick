@@ -8,7 +8,23 @@ export default {
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   theme: {
-  	extend: {
+    container: { // Custom container configuration
+      center: true,
+      padding: {
+        DEFAULT: '1rem',    // Padding for xs screens
+        sm: '1.5rem',       // Padding for sm screens and up
+        lg: '2rem',         // Padding for lg screens and up
+        '2xl': '3rem',      // Padding for 2xl screens (when container width is 1700px)
+      },
+      screens: { // These are the max-widths for the container itself
+        sm: '100%',         // Full width on sm screens (respecting padding)
+        md: '768px',
+        lg: '1024px',
+        xl: '1280px',
+        '2xl': '1700px',    // Increased max-width for 2xl screens
+      },
+    },
+  	extend: { // Keep existing extensions
   		colors: {
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
