@@ -1,0 +1,62 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Medicine {
+  id              String      @id @default(cuid())
+  name            String
+  price           Float
+  manufacturer    String
+  description     String
+  imageUrl        String
+  stock           Int
+  orderItems      OrderItem[]
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+model Order {
+  id                String      @id @default(cuid())
+  // Shipping Details - flattened into the order model for simplicity
+  shippingName      String
+  shippingPhone     String
+  shippingEmail     String
+  shippingAddress   String
+  shippingCity      String
+  shippingState     String
+  shippingPinCode   String
+  totalAmount       Float
+  orderDate         DateTime    @default(now())
+  status            OrderStatus @default(PENDING)
+  items             OrderItem[]
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+}
+
+model OrderItem {
+  id              String   @id @default(cuid())
+  quantity        Int
+  priceAtPurchase Float // Store the price at the time of purchase
+  orderId         String
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  medicineId      String
+  medicine        Medicine @relation(fields: [medicineId], references: [id])
+  createdAt       DateTime @default(now())
+
+  @@unique([orderId, medicineId]) // Ensure a medicine appears only once per order
+}
+
+enum OrderStatus {
+  PENDING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
