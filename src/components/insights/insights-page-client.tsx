@@ -1,40 +1,58 @@
 
 "use client";
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from '@/components/ui/button';
-import { Loader2, TrendingUp, Aperture, PackageSearch, UserCog } from 'lucide-react'; // Added UserCog
+import { Loader2, TrendingUp, Aperture, PackageSearch, UserCog, ShoppingBag } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import {
   getAllMedicinesAction,
   getBestSellingMedicinesAction,
   getProductAffinityAction,
-  getDoctorActivityReportAction, // New action
+  getDoctorActivityReportAction,
+  getOrderStatusDistributionAction,
 } from '@/lib/actions';
 import type {
   Medicine,
   BestSellingMedicineReportItem,
   ProductAffinityReportItem,
-  DoctorActivityReportItem, // New type
+  DoctorActivityReportItem,
+  OrderStatusDistributionItem,
+  Order as AppOrderType,
 } from '@/types';
 import Image from 'next/image';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip, // Renamed to avoid conflict with ShadCN Tooltip
+  Legend,
+  ResponsiveContainer
+} from 'recharts';
+import { ChartContainer, ChartTooltip, ChartTooltipContent, ChartStyle, ChartLegend, ChartLegendContent } from '@/components/ui/chart';
+import type { ChartConfig } from '@/components/ui/chart';
+
 
 export function InsightsPageClient() {
   const [activeTab, setActiveTab] = useState("best-sellers");
   const [bestSellers, setBestSellers] = useState<BestSellingMedicineReportItem[]>([]);
   const [affinityResults, setAffinityResults] = useState<ProductAffinityReportItem[]>([]);
-  const [doctorActivity, setDoctorActivity] = useState<DoctorActivityReportItem[]>([]); // New state
+  const [doctorActivity, setDoctorActivity] = useState<DoctorActivityReportItem[]>([]);
+  const [orderStatusDistribution, setOrderStatusDistribution] = useState<OrderStatusDistributionItem[]>([]);
   const [allMedicines, setAllMedicines] = useState<Medicine[]>([]);
   const [selectedMedicineForAffinity, setSelectedMedicineForAffinity] = useState<string>("");
 
   const [isLoadingBestSellers, setIsLoadingBestSellers] = useState(false);
   const [isLoadingAffinity, setIsLoadingAffinity] = useState(false);
   const [isLoadingAllMedicines, setIsLoadingAllMedicines] = useState(false);
-  const [isLoadingDoctorActivity, setIsLoadingDoctorActivity] = useState(false); // New loading state
+  const [isLoadingDoctorActivity, setIsLoadingDoctorActivity] = useState(false);
+  const [isLoadingOrderStatusDistribution, setIsLoadingOrderStatusDistribution] = useState(false);
 
   const fetchBestSellers = useCallback(async () => {
     setIsLoadingBestSellers(true);
@@ -82,6 +100,17 @@ export function InsightsPageClient() {
     setIsLoadingDoctorActivity(false);
   }, []);
 
+  const fetchOrderStatusDistribution = useCallback(async () => {
+    setIsLoadingOrderStatusDistribution(true);
+    const result = await getOrderStatusDistributionAction();
+    if (result.success && result.data) {
+      setOrderStatusDistribution(result.data);
+    } else {
+      toast({ title: "Error", description: result.error || "Could not fetch order status distribution.", variant: "destructive" });
+    }
+    setIsLoadingOrderStatusDistribution(false);
+  }, []);
+
   useEffect(() => {
     if (activeTab === "best-sellers") {
       fetchBestSellers();
@@ -89,23 +118,45 @@ export function InsightsPageClient() {
       if (allMedicines.length === 0) {
         fetchAllMedicines();
       }
-      if (selectedMedicineForAffinity) {
-        fetchProductAffinity();
-      }
-    } else if (activeTab === "doctor-activity") { // New condition
+      // if (selectedMedicineForAffinity) { // Fetch only when button is clicked
+      //   fetchProductAffinity();
+      // }
+    } else if (activeTab === "doctor-activity") {
       fetchDoctorActivity();
+    } else if (activeTab === "order-overview") {
+      fetchOrderStatusDistribution();
     }
-  }, [activeTab, fetchBestSellers, fetchAllMedicines, fetchProductAffinity, fetchDoctorActivity, selectedMedicineForAffinity, allMedicines.length]);
+  }, [activeTab, fetchBestSellers, fetchAllMedicines, fetchProductAffinity, fetchDoctorActivity, fetchOrderStatusDistribution, allMedicines.length]);
 
   const handleAffinityMedicineChange = (value: string) => {
     setSelectedMedicineForAffinity(value);
+    // Automatically fetch when selection changes, or keep button click based
+    // For now, let's require button click
   };
+
+  const orderStatusChartConfig = useMemo(() => {
+    const config: ChartConfig = {};
+    const colors: Record<AppOrderType['status'], string> = {
+      Pending: "hsl(var(--chart-1))", // Use theme colors
+      Shipped: "hsl(var(--chart-2))",
+      Delivered: "hsl(var(--chart-3))",
+      Cancelled: "hsl(var(--chart-4))",
+    };
+    (Object.keys(colors) as AppOrderType['status'][]).forEach(status => {
+      config[status] = {
+        label: status.replace(/([A-Z])/g, ' $1').trim(), // Add space before capital letters
+        color: colors[status],
+      };
+    });
+    return config;
+  }, []);
+
 
   return (
     <div className="space-y-8">
       <h1 className="text-3xl font-bold tracking-tight">MediQuick Insights</h1>
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-1 sm:grid-cols-3 md:w-auto md:max-w-[600px]">
+        <TabsList className="grid w-full grid-cols-1 sm:grid-cols-2 md:grid-cols-4 md:w-auto md:max-w-[calc(100%-2rem)]">
           <TabsTrigger value="best-sellers">
             <TrendingUp className="mr-2 h-4 w-4" /> Best Sellers
           </TabsTrigger>
@@ -114,6 +165,9 @@ export function InsightsPageClient() {
           </TabsTrigger>
           <TabsTrigger value="doctor-activity">
             <UserCog className="mr-2 h-4 w-4" /> Doctor Activity
+          </TabsTrigger>
+          <TabsTrigger value="order-overview">
+            <ShoppingBag className="mr-2 h-4 w-4" /> Order Overview
           </TabsTrigger>
         </TabsList>
 
@@ -269,6 +323,53 @@ export function InsightsPageClient() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        <TabsContent value="order-overview">
+          <Card className="shadow-lg">
+            <CardHeader>
+              <CardTitle className="text-xl">Order Status Distribution</CardTitle>
+              <CardDescription>Current breakdown of orders by status.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoadingOrderStatusDistribution ? (
+                <div className="flex justify-center items-center py-10">
+                  <Loader2 className="h-10 w-10 animate-spin text-primary" />
+                </div>
+              ) : orderStatusDistribution.length > 0 ? (
+                <ChartContainer config={orderStatusChartConfig} className="min-h-[300px] w-full">
+                  <BarChart
+                    accessibilityLayer
+                    data={orderStatusDistribution}
+                    margin={{ top: 20, right: 20, left: 0, bottom: 5 }}
+                  >
+                    <CartesianGrid vertical={false} />
+                    <XAxis
+                      dataKey="status"
+                      tickLine={false}
+                      tickMargin={10}
+                      axisLine={false}
+                      tickFormatter={(value) => orderStatusChartConfig[value]?.label || value}
+                    />
+                    <YAxis allowDecimals={false} />
+                    <ChartTooltip
+                        cursor={false}
+                        content={<ChartTooltipContent indicator="dot" />}
+                    />
+                     <ChartLegend content={<ChartLegendContent />} />
+                    <Bar dataKey="count" radius={4}>
+                      {orderStatusDistribution.map((entry) => (
+                        <div key={entry.status} style={{ backgroundColor: orderStatusChartConfig[entry.status]?.color }} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ChartContainer>
+              ) : (
+                 <p className="text-center text-muted-foreground py-10">No order data available to display status distribution.</p>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
       </Tabs>
     </div>
   );

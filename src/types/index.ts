@@ -26,6 +26,7 @@ export interface ShippingDetails {
 export interface Order {
   id: string;
   userId?: string | null;
+  user?: { email: string; id: string }; // Added for consistency if joining from user
   items: CartItem[];
   shippingDetails: ShippingDetails;
   totalAmount: number;
@@ -60,6 +61,11 @@ export interface DoctorActivityReportItem {
   prescriptionRate: number; // Percentage
 }
 
+export interface OrderStatusDistributionItem {
+  status: Order['status'];
+  count: number;
+}
+
 
 // --- Types for Doctor Consultation Flow ---
 export interface Doctor {
@@ -83,6 +89,7 @@ export interface Consultation {
   createdAt: string; // ISO string date
   updatedAt: string; // ISO string date
   prescriptionId?: string | null;
+  prescription?: Prescription | null; // For including the actual prescription object
 }
 
 export interface PrescriptionItemDetails extends Medicine {
@@ -104,4 +111,3 @@ export interface Prescription {
   notes?: string;
   items: PrescriptionItemDetails[];
 }
-

@@ -11,6 +11,7 @@ import type {
   ConsultationStatus as AppConsultationStatus,
   Prescription as AppPrescriptionType,
   DoctorActivityReportItem,
+  OrderStatusDistributionItem,
 } from '@/types';
 import prisma from '@/lib/db';
 import type { User, OrderStatus as PrismaOrderStatus, Prisma, ConsultationStatus as PrismaConsultationStatus, Doctor } from '@prisma/client';
@@ -48,10 +49,11 @@ export async function getMedicines(searchTerm?: string): Promise<Medicine[]> {
     const whereClause: Prisma.MedicineWhereInput = {};
     if (searchTerm && searchTerm.trim() !== "") {
       const term = searchTerm.trim();
+      // Basic case-sensitive search for MySQL without changing collation
       whereClause.OR = [
-        { name: { contains: term /* mode: 'insensitive' // Not supported by default on MySQL */ } },
-        { description: { contains: term /* mode: 'insensitive' */ } },
-        { manufacturer: { contains: term /* mode: 'insensitive' */ } },
+        { name: { contains: term /* mode: 'insensitive' is not default for MySQL */ } },
+        { description: { contains: term } },
+        { manufacturer: { contains: term } },
       ];
     }
 
@@ -61,7 +63,7 @@ export async function getMedicines(searchTerm?: string): Promise<Medicine[]> {
     });
     return medicinesFromDb.map(med => ({
       ...med,
-      price: Number(med.price), // Ensure price is a number
+      price: Number(med.price),
     }));
   } catch (error) {
     console.error("Database Error: Failed to fetch medicines:", error);
@@ -79,7 +81,7 @@ export async function getMedicineById(id: string): Promise<Medicine | undefined>
     }
     return {
       ...medicineFromDb,
-      price: Number(medicineFromDb.price), // Ensure price is a number
+      price: Number(medicineFromDb.price),
     };
   } catch (error) {
     console.error(`Database Error: Failed to fetch medicine with ID ${id}:`, error);
@@ -94,16 +96,17 @@ function mapPrismaOrderToAppOrderType(
     include: {
       items: { include: { medicine: true } };
       user?: { select: { id: true, email: true } };
-      prescription?: { select: { id: true } }; // Include prescription relation
+      prescription?: { select: { id: true } };
     };
   }>
 ): AppOrderType {
-  if (!prismaOrder) return null as unknown as AppOrderType; // Should not happen if called with valid data
+  if (!prismaOrder) return null as unknown as AppOrderType;
   return {
     id: prismaOrder.id,
     userId: prismaOrder.userId,
+    user: prismaOrder.user ? { id: prismaOrder.user.id, email: prismaOrder.user.email } : undefined,
     orderDate: prismaOrder.orderDate.toISOString(),
-    status: prismaOrder.status as AppOrderType['status'], // PrismaOrderStatus should align with AppOrderType['status']
+    status: prismaOrder.status as AppOrderType['status'],
     totalAmount: Number(prismaOrder.totalAmount),
     shippingDetails: {
       name: prismaOrder.shippingName,
@@ -115,16 +118,16 @@ function mapPrismaOrderToAppOrderType(
       pinCode: prismaOrder.shippingPinCode,
     },
     items: prismaOrder.items.map((orderItem) => ({
-      id: orderItem.medicine.id, // Assuming CartItem's ID is medicine's ID
+      id: orderItem.medicine.id,
       name: orderItem.medicine.name,
       price: Number(orderItem.price), // Price at time of purchase
       manufacturer: orderItem.medicine.manufacturer,
       description: orderItem.medicine.description,
       imageUrl: orderItem.medicine.imageUrl,
-      stock: orderItem.medicine.stock, // Current stock
+      stock: orderItem.medicine.stock,
       quantity: orderItem.quantity,
     })),
-    prescriptionId: prismaOrder.prescription?.id || null, // Get id from related prescription
+    prescriptionId: prismaOrder.prescription?.id || null,
   };
 }
 
@@ -164,12 +167,11 @@ export async function createOrderInDb(
         orderId: order.id,
         medicineId: item.id,
         quantity: item.quantity,
-        price: item.price, // Price at time of purchase
+        price: item.price,
       }));
 
       await tx.orderItem.createMany({ data: orderItemsData });
 
-      // Fetch the order again to include relations for mapping
       return tx.order.findUnique({
         where: { id: order.id },
         include: {
@@ -207,7 +209,7 @@ export async function getOrderHistory(userId?: string | null, searchTerm?: strin
       if (whereClause.AND) {
          if (Array.isArray(whereClause.AND)) {
             whereClause.AND.push({ OR: searchConditions });
-        } else { // if whereClause.AND is an object
+        } else {
             whereClause.AND = [whereClause.AND, { OR: searchConditions }];
         }
       } else if (Object.keys(whereClause).length > 0 && !whereClause.userId && !whereClause.OR) {
@@ -259,7 +261,7 @@ export async function updateOrderStatusInDb(orderId: string, newStatus: AppOrder
   try {
     const updatedPrismaOrder = await prisma.order.update({
       where: { id: orderId },
-      data: { status: newStatus as PrismaOrderStatus }, // Ensure type alignment
+      data: { status: newStatus as PrismaOrderStatus },
       include: {
         items: { include: { medicine: true } },
         user: { select: { id: true, email: true } },
@@ -303,7 +305,7 @@ export async function getBestSellingMedicines(limit: number = 10): Promise<BestS
         imageUrl: medicineDetails?.imageUrl,
         totalQuantitySold: item._sum.quantity || 0,
       };
-    }).sort((a, b) => b.totalQuantitySold - a.totalQuantitySold); // Ensure sorting is applied after mapping
+    }).sort((a, b) => b.totalQuantitySold - a.totalQuantitySold);
     return report;
   } catch (error) {
     console.error("Database Error: Failed to fetch best-selling medicines:", error);
@@ -313,10 +315,9 @@ export async function getBestSellingMedicines(limit: number = 10): Promise<BestS
 
 export async function getProductAffinity(targetMedicineId: string, limit: number = 5): Promise<ProductAffinityReportItem[]> {
   try {
-    // Find orders that contain the target medicine
     const ordersWithTargetMedicine = await prisma.order.findMany({
       where: { items: { some: { medicineId: targetMedicineId } } },
-      include: { items: { include: { medicine: true } } }, // Include medicine details for co-purchased items
+      include: { items: { include: { medicine: true } } },
     });
 
     if (ordersWithTargetMedicine.length === 0) return [];
@@ -324,12 +325,11 @@ export async function getProductAffinity(targetMedicineId: string, limit: number
     const coPurchasedCounts: Record<string, { name: string; imageUrl?: string; count: number }> = {};
 
     ordersWithTargetMedicine.forEach(order => {
-      // Ensure the order has more than one distinct item type to be a co-purchase
       const distinctItemsInOrder = new Set(order.items.map(item => item.medicineId));
-      if (distinctItemsInOrder.size <= 1) return; // Not a co-purchase with other items
+      if (distinctItemsInOrder.size <= 1) return;
 
       order.items.forEach(item => {
-        if (item.medicineId !== targetMedicineId) { // If it's not the target medicine itself
+        if (item.medicineId !== targetMedicineId) {
           if (!coPurchasedCounts[item.medicineId]) {
             coPurchasedCounts[item.medicineId] = { name: item.medicine.name, imageUrl: item.medicine.imageUrl, count: 0 };
           }
@@ -342,7 +342,7 @@ export async function getProductAffinity(targetMedicineId: string, limit: number
       .map(([medicineId, data]) => ({
         medicineId,
         name: data.name,
-        imageUrl: data.imageUrl, // Pass imageUrl
+        imageUrl: data.imageUrl,
         coPurchaseCount: data.count,
       }))
       .sort((a, b) => b.coPurchaseCount - a.coPurchaseCount)
@@ -353,13 +353,106 @@ export async function getProductAffinity(targetMedicineId: string, limit: number
   }
 }
 
+export async function getDoctorActivityReport(): Promise<DoctorActivityReportItem[]> {
+  try {
+    const doctors = await prisma.doctor.findMany({
+      orderBy: { name: 'asc' },
+    });
+
+    if (doctors.length === 0) return [];
+
+    const doctorIds = doctors.map(d => d.id);
+
+    const consultations = await prisma.consultation.findMany({
+      where: {
+        doctorId: { in: doctorIds },
+      },
+      select: {
+        doctorId: true,
+        status: true,
+        prescription: { select: { id: true } } // Select related prescription
+      },
+    });
+
+    const reportMap = new Map<string, {
+      totalConsultations: number;
+      completedConsultations: number;
+      prescriptionsWritten: number;
+    }>();
+
+    doctors.forEach(doc => {
+      reportMap.set(doc.id, {
+        totalConsultations: 0,
+        completedConsultations: 0,
+        prescriptionsWritten: 0,
+      });
+    });
+
+    consultations.forEach(consult => {
+      const docStats = reportMap.get(consult.doctorId);
+      if (docStats) {
+        docStats.totalConsultations++;
+        if (consult.status === 'Completed') {
+          docStats.completedConsultations++;
+          if (consult.prescription) { // Check if prescription object exists
+            docStats.prescriptionsWritten++;
+          }
+        }
+      }
+    });
+
+    return doctors.map(doc => {
+      const stats = reportMap.get(doc.id)!;
+      const prescriptionRate = stats.completedConsultations > 0
+        ? (stats.prescriptionsWritten / stats.completedConsultations) * 100
+        : 0;
+      return {
+        doctorId: doc.id,
+        doctorName: doc.name,
+        doctorSpecialty: doc.specialty,
+        totalConsultations: stats.totalConsultations,
+        completedConsultations: stats.completedConsultations,
+        prescriptionsWritten: stats.prescriptionsWritten,
+        prescriptionRate: parseFloat(prescriptionRate.toFixed(1)),
+      };
+    });
+
+  } catch (error) {
+    console.error("Database Error: Failed to fetch doctor activity report:", error);
+    return [];
+  }
+}
+
+export async function getOrderStatusDistribution(): Promise<OrderStatusDistributionItem[]> {
+  try {
+    const result = await prisma.order.groupBy({
+      by: ['status'],
+      _count: {
+        id: true,
+      },
+      orderBy: {
+        _count: {
+          id: 'desc',
+        },
+      },
+    });
+    return result.map(item => ({
+      status: item.status as AppOrderType['status'], // Cast Prisma status to your app's OrderStatus type
+      count: item._count.id,
+    }));
+  } catch (error) {
+    console.error("Database Error: Failed to fetch order status distribution:", error);
+    return [];
+  }
+}
+
+
 // --- Doctor & Consultation Data Functions ---
 export async function getAllDoctors(): Promise<AppDoctorType[]> {
   try {
     const doctors = await prisma.doctor.findMany({
       orderBy: { name: 'asc' },
     });
-    // Map Prisma Doctor to AppDoctorType if needed, though they might be identical
     return doctors.map(doc => ({ ...doc }));
   } catch (error) {
     console.error("Database Error: Failed to fetch doctors:", error);
@@ -373,39 +466,36 @@ export async function scheduleConsultationInDb(
   scheduledTime: Date
 ): Promise<AppConsultationType | null> {
   try {
-    // Check if user exists before creating consultation
     const userExists = await prisma.user.findUnique({ where: { id: userId } });
     if (!userExists) {
       throw new UserNotFoundError(`User with ID ${userId} not found. Cannot schedule consultation.`);
     }
     const doctorExists = await prisma.doctor.findUnique({ where: { id: doctorId } });
      if (!doctorExists) {
-      // This case should ideally be prevented by UI, but good to have a check
       throw new Error(`Doctor with ID ${doctorId} not found. Cannot schedule consultation.`);
     }
-
 
     const consultation = await prisma.consultation.create({
       data: {
         userId,
         doctorId,
         scheduledTime,
-        status: 'Scheduled' as PrismaConsultationStatus, // Prisma's enum
+        status: 'Scheduled' as PrismaConsultationStatus,
       },
-      include: { user: {select: {id: true, email: true}}, doctor: true }, // Include related data
+      include: { user: {select: {id: true, email: true}}, doctor: true, prescription: {select: {id: true}} },
     });
     return {
       ...consultation,
       scheduledTime: consultation.scheduledTime.toISOString(),
       createdAt: consultation.createdAt.toISOString(),
       updatedAt: consultation.updatedAt.toISOString(),
-      status: consultation.status as AppConsultationStatus, // Cast to app's enum
-      // prescriptionId will be null initially
+      status: consultation.status as AppConsultationStatus,
+      prescriptionId: consultation.prescription?.id || null,
     };
   } catch (error) {
-    if (error instanceof UserNotFoundError) { // Catch custom error
-      console.warn(error.message); // Or handle as needed
-      throw error; // Re-throw for the action layer to handle
+    if (error instanceof UserNotFoundError) {
+      console.warn(error.message);
+      throw error;
     }
     console.error("Database Error: Failed to schedule consultation:", error);
     return null;
@@ -486,7 +576,6 @@ export async function createPrescriptionInDb(
   generalNotes?: string
 ): Promise<AppPrescriptionType | null> {
   try {
-    // Use a transaction to ensure both prescription creation and consultation update are atomic
     const newPrescription = await prisma.$transaction(async (tx) => {
       const prescription = await tx.prescription.create({
         data: {
@@ -499,52 +588,47 @@ export async function createPrescriptionInDb(
               medicineId: item.medicineId,
               dosage: item.dosage,
               duration: item.duration,
-              quantity: item.quantity, // This is quantityPrescribed
+              quantity: item.quantity,
               notes: item.notes,
-              // Price is not stored on PrescriptionItem in your current schema, which is fine.
-              // If it were, you'd fetch medicine price here.
             })),
           },
         },
         include: {
           doctor: true,
           user: {select: {id: true, email: true}},
-          items: { include: { medicine: true } }, // Include medicine for mapping
+          items: { include: { medicine: true } },
         },
       });
 
-      // Update the consultation status to 'Completed'
       await tx.consultation.update({
         where: { id: consultationId },
         data: {
             status: 'Completed' as PrismaConsultationStatus,
-            // No need to explicitly link prescriptionId here if the relation is one-way from Prescription to Consultation
         },
       });
       return prescription;
     });
 
-
     return {
       id: newPrescription.id,
       consultationId: newPrescription.consultationId,
       doctorId: newPrescription.doctorId,
-      doctorName: newPrescription.doctor.name, // from included doctor
+      doctorName: newPrescription.doctor.name,
       userId: newPrescription.userId,
-      patientEmail: newPrescription.user.email, // from included user
+      patientEmail: newPrescription.user.email,
       issueDate: newPrescription.issueDate.toISOString(),
       notes: newPrescription.notes,
       items: newPrescription.items.map(item => ({
-        id: item.medicine.id, // This is medicineId
+        id: item.medicine.id,
         name: item.medicine.name,
         price: Number(item.medicine.price),
         manufacturer: item.medicine.manufacturer,
         description: item.medicine.description,
         imageUrl: item.medicine.imageUrl,
-        stock: item.medicine.stock, // Current stock of the medicine
+        stock: item.medicine.stock,
         dosage: item.dosage,
         duration: item.duration,
-        quantityPrescribed: item.quantity, // Quantity prescribed
+        quantityPrescribed: item.quantity,
         notes: item.notes,
       })),
     };
@@ -576,7 +660,7 @@ export async function getPrescriptionById(prescriptionId: string): Promise<AppPr
       issueDate: prescription.issueDate.toISOString(),
       notes: prescription.notes,
       items: prescription.items.map(item => ({
-        id: item.medicine.id, // This is medicineId
+        id: item.medicine.id,
         name: item.medicine.name,
         price: Number(item.medicine.price),
         manufacturer: item.medicine.manufacturer,
@@ -592,83 +676,5 @@ export async function getPrescriptionById(prescriptionId: string): Promise<AppPr
   } catch (error) {
     console.error("Database Error: Failed to fetch prescription by ID:", error);
     return null;
-  }
-}
-
-export async function getDoctorActivityReport(): Promise<DoctorActivityReportItem[]> {
-  try {
-    const doctors = await prisma.doctor.findMany({
-      orderBy: { name: 'asc' },
-    });
-
-    if (doctors.length === 0) return [];
-
-    const doctorIds = doctors.map(d => d.id);
-
-    // Fetch consultations and include the prescription relation
-    const consultations = await prisma.consultation.findMany({
-      where: {
-        doctorId: { in: doctorIds },
-      },
-      select: {
-        doctorId: true,
-        status: true,
-        prescription: { // Select the related prescription
-          select: {
-            id: true // We only need to know if it exists
-          }
-        }
-      },
-    });
-
-    const reportMap = new Map<string, {
-      totalConsultations: number;
-      completedConsultations: number;
-      prescriptionsWritten: number;
-    }>();
-
-    // Initialize map for all doctors
-    doctors.forEach(doc => {
-      reportMap.set(doc.id, {
-        totalConsultations: 0,
-        completedConsultations: 0,
-        prescriptionsWritten: 0,
-      });
-    });
-
-    // Aggregate data from consultations
-    consultations.forEach(consult => {
-      const docStats = reportMap.get(consult.doctorId);
-      if (docStats) {
-        docStats.totalConsultations++;
-        if (consult.status === 'Completed') {
-          docStats.completedConsultations++;
-          // Check if the prescription object exists for this consultation
-          if (consult.prescription) {
-            docStats.prescriptionsWritten++;
-          }
-        }
-      }
-    });
-
-    return doctors.map(doc => {
-      const stats = reportMap.get(doc.id)!; // '!' asserts that stats will not be undefined here
-      const prescriptionRate = stats.completedConsultations > 0
-        ? (stats.prescriptionsWritten / stats.completedConsultations) * 100
-        : 0;
-      return {
-        doctorId: doc.id,
-        doctorName: doc.name,
-        doctorSpecialty: doc.specialty,
-        totalConsultations: stats.totalConsultations,
-        completedConsultations: stats.completedConsultations,
-        prescriptionsWritten: stats.prescriptionsWritten,
-        prescriptionRate: parseFloat(prescriptionRate.toFixed(1)), // Format to one decimal place
-      };
-    });
-
-  } catch (error) {
-    console.error("Database Error: Failed to fetch doctor activity report:", error);
-    return [];
   }
 }

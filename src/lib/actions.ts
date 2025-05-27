@@ -12,8 +12,9 @@ import type {
   ConsultationStatus as AppConsultationStatus,
   Prescription as AppPrescriptionType,
   DoctorActivityReportItem,
+  OrderStatusDistributionItem,
 } from "@/types";
-import type { User } from "@prisma/client";
+import type { User, ShippingDetails as PrismaShippingDetails } from "@prisma/client"; // Import PrismaShippingDetails if it's a type/interface
 import { z } from "zod";
 import {
   createOrderInDb,
@@ -22,16 +23,17 @@ import {
   getOrderHistory as getOrderHistoryFromDb,
   getBestSellingMedicines as getBestSellingMedicinesFromDb,
   getProductAffinity as getProductAffinityFromDb,
-  getMedicines as getAllMedicinesFromDb, // Renamed for clarity, or use specific name
+  getMedicines as getAllMedicinesFromDb,
   getAllDoctors as getAllDoctorsFromDb,
   scheduleConsultationInDb,
-  UserNotFoundError, // Ensure this is exported from data.ts
+  UserNotFoundError,
   getUserConsultations as getUserConsultationsFromDb,
   getConsultationById as getConsultationByIdFromDb,
   updateConsultationStatusInDb,
   createPrescriptionInDb,
   getPrescriptionById as getPrescriptionByIdFromDb,
   getDoctorActivityReport as getDoctorActivityReportFromDb,
+  getOrderStatusDistribution as getOrderStatusDistributionFromDb,
 } from "./data";
 import { healthChecker as callHealthCheckerAI } from "@/ai/flows/health-checker";
 
@@ -175,7 +177,7 @@ export async function getProductAffinityAction(targetMedicineId: string, limit?:
 
 export async function getAllMedicinesAction(): Promise<{ success: boolean; data?: Medicine[]; error?: string }> {
   try {
-    const data = await getAllMedicinesFromDb();
+    const data = await getAllMedicinesFromDb(); // No search term means get all
     return { success: true, data };
   } catch (error) {
     console.error("Error fetching all medicines:", error);
@@ -190,6 +192,16 @@ export async function getDoctorActivityReportAction(): Promise<{ success: boolea
   } catch (error) {
     console.error("Error fetching doctor activity report:", error);
     return { success: false, error: "Failed to fetch doctor activity report." };
+  }
+}
+
+export async function getOrderStatusDistributionAction(): Promise<{ success: boolean; data?: OrderStatusDistributionItem[]; error?: string }> {
+  try {
+    const data = await getOrderStatusDistributionFromDb();
+    return { success: true, data };
+  } catch (error) {
+    console.error("Error fetching order status distribution:", error);
+    return { success: false, error: "Failed to fetch order status distribution." };
   }
 }
 
@@ -211,7 +223,7 @@ export async function scheduleConsultationAction(
 ): Promise<{ success: boolean; consultation?: AppConsultationType; error?: string }> {
   try {
     const consultation = await scheduleConsultationInDb(userId, doctorId, scheduledTime);
-    if (!consultation) { // Should not happen if error is thrown from data layer
+    if (!consultation) {
       return { success: false, error: "Failed to schedule consultation." };
     }
     return { success: true, consultation };
