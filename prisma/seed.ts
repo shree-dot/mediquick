@@ -22,7 +22,7 @@ const medicinesData = [
     price: 2.50,
     manufacturer: 'HealthyPharm Ltd.',
     description: 'Relieves pain and reduces fever. Common for headaches, colds, and flu.',
-    imageUrl: 'https://placehold.co/600x400.png', 
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="medicine pills"
     stock: 100,
   },
   {
@@ -31,7 +31,7 @@ const medicinesData = [
     price: 3.75,
     manufacturer: 'Wellness Inc.',
     description: 'Anti-inflammatory drug for pain relief, fever reduction, and swelling.',
-    imageUrl: 'https://placehold.co/600x400.png', 
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="medicine capsules"
     stock: 75,
   },
   {
@@ -40,7 +40,7 @@ const medicinesData = [
     price: 5.20,
     manufacturer: 'MediCore Labs',
     description: 'Antibiotic used to treat a wide variety of bacterial infections.',
-    imageUrl: 'https://placehold.co/600x400.png', 
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="medicine syrup"
     stock: 50,
   },
   {
@@ -49,7 +49,7 @@ const medicinesData = [
     price: 4.80,
     manufacturer: 'AllergyRelief Co.',
     description: 'Antihistamine used to relieve allergy symptoms.',
-    imageUrl: 'https://placehold.co/600x400.png', 
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="allergy pills"
     stock: 120,
   },
   {
@@ -58,7 +58,7 @@ const medicinesData = [
     price: 6.10,
     manufacturer: 'NutriBoost',
     description: 'Supports the immune system. Dissolves in water.',
-    imageUrl: 'https://placehold.co/600x400.png', 
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="vitamin tablets"
     stock: 200,
   },
   {
@@ -67,7 +67,7 @@ const medicinesData = [
     price: 3.00,
     manufacturer: 'GastroWell',
     description: 'Fast relief from heartburn and acid indigestion.',
-    imageUrl: 'https://placehold.co/600x400.png', 
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="antacid tablets"
     stock: 90,
   },
   {
@@ -76,7 +76,7 @@ const medicinesData = [
     price: 4.50,
     manufacturer: 'SootheAway',
     description: 'Non-drowsy formula for relieving coughs.',
-    imageUrl: 'https://placehold.co/600x400.png', 
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="cough syrup"
     stock: 60,
   },
   {
@@ -85,7 +85,7 @@ const medicinesData = [
     price: 2.15,
     manufacturer: 'FirstAid Essentials',
     description: 'Pack of 50 sterile adhesive bandages for minor cuts and scrapes.',
-    imageUrl: 'https://placehold.co/600x400.png', 
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="bandages first aid"
     stock: 250,
   },
 ];
@@ -251,3 +251,5 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
+
+    
