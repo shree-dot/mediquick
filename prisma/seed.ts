@@ -1,18 +1,18 @@
 
 // prisma/seed.ts
 import { PrismaClient, OrderStatus, ConsultationStatus } from '@prisma/client';
-import { faker } from '@faker-js/faker';
+import { faker } from '@faker-js/faker'; // Ensure this is installed: npm install --save-dev @faker-js/faker
 
 const prisma = new PrismaClient();
 
-const USER_COUNT = 5;
-const DOCTOR_COUNT = 3;
-const ORDERS_PER_USER_MIN = 3;
-const ORDERS_PER_USER_MAX = 8;
+const USER_COUNT = 10;
+const DOCTOR_COUNT = 5;
+const ORDERS_PER_USER_MIN = 2;
+const ORDERS_PER_USER_MAX = 7;
 const ITEMS_PER_ORDER_MIN = 1;
-const ITEMS_PER_ORDER_MAX = 5;
+const ITEMS_PER_ORDER_MAX = 4;
 const CONSULTATIONS_PER_USER_MIN = 0;
-const CONSULTATIONS_PER_USER_MAX = 2;
+const CONSULTATIONS_PER_USER_MAX = 3;
 
 
 const medicinesData = [
@@ -22,7 +22,7 @@ const medicinesData = [
     price: 2.50,
     manufacturer: 'HealthyPharm Ltd.',
     description: 'Relieves pain and reduces fever. Common for headaches, colds, and flu.',
-    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="medicine pills"
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="paracetamol tablets"
     stock: 100,
   },
   {
@@ -31,7 +31,7 @@ const medicinesData = [
     price: 3.75,
     manufacturer: 'Wellness Inc.',
     description: 'Anti-inflammatory drug for pain relief, fever reduction, and swelling.',
-    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="medicine capsules"
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="ibuprofen capsules"
     stock: 75,
   },
   {
@@ -40,7 +40,7 @@ const medicinesData = [
     price: 5.20,
     manufacturer: 'MediCore Labs',
     description: 'Antibiotic used to treat a wide variety of bacterial infections.',
-    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="medicine syrup"
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="amoxicillin syrup antibiotic"
     stock: 50,
   },
   {
@@ -49,7 +49,7 @@ const medicinesData = [
     price: 4.80,
     manufacturer: 'AllergyRelief Co.',
     description: 'Antihistamine used to relieve allergy symptoms.',
-    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="allergy pills"
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="loratadine allergy pills"
     stock: 120,
   },
   {
@@ -58,7 +58,7 @@ const medicinesData = [
     price: 6.10,
     manufacturer: 'NutriBoost',
     description: 'Supports the immune system. Dissolves in water.',
-    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="vitamin tablets"
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="vitamin c effervescent"
     stock: 200,
   },
   {
@@ -67,7 +67,7 @@ const medicinesData = [
     price: 3.00,
     manufacturer: 'GastroWell',
     description: 'Fast relief from heartburn and acid indigestion.',
-    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="antacid tablets"
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="antacid chewable tablets"
     stock: 90,
   },
   {
@@ -76,7 +76,7 @@ const medicinesData = [
     price: 4.50,
     manufacturer: 'SootheAway',
     description: 'Non-drowsy formula for relieving coughs.',
-    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="cough syrup"
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="cough syrup bottle"
     stock: 60,
   },
   {
@@ -85,12 +85,30 @@ const medicinesData = [
     price: 2.15,
     manufacturer: 'FirstAid Essentials',
     description: 'Pack of 50 sterile adhesive bandages for minor cuts and scrapes.',
-    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="bandages first aid"
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="bandages box"
     stock: 250,
   },
+  {
+    id: 'med_metformin_500',
+    name: 'Metformin 500mg',
+    price: 7.00,
+    manufacturer: 'DiaCare Pharma',
+    description: 'Oral diabetes medicine that helps control blood sugar levels.',
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="metformin diabetes pills"
+    stock: 80,
+  },
+  {
+    id: 'med_omeprazole_20',
+    name: 'Omeprazole 20mg Capsules',
+    price: 4.25,
+    manufacturer: 'AcidReflux Solutions',
+    description: 'Proton pump inhibitor used to reduce stomach acid.',
+    imageUrl: 'https://placehold.co/600x400.png', // data-ai-hint="omeprazole capsules"
+    stock: 110,
+  }
 ];
 
-const doctorSpecialties = ["General Physician", "Cardiologist", "Pediatrician", "Dermatologist", "Neurologist"];
+const doctorSpecialties = ["General Physician", "Cardiologist", "Pediatrician", "Dermatologist", "Neurologist", "Endocrinologist"];
 
 function getRandomMedicines(count: number, availableMedicines: typeof medicinesData) {
   const shuffled = [...availableMedicines].sort(() => 0.5 - Math.random());
@@ -150,8 +168,8 @@ async function main() {
   }
   console.log('Users seeded.');
 
-  // Seed Orders and OrderItems
-  console.log('Seeding orders and order items...');
+  // Seed Orders (general, not linked to prescriptions initially)
+  console.log('Seeding general orders and order items...');
   for (const user of createdUsers) {
     const numOrders = faker.number.int({ min: ORDERS_PER_USER_MIN, max: ORDERS_PER_USER_MAX });
     for (let i = 0; i < numOrders; i++) {
@@ -162,13 +180,13 @@ async function main() {
       const orderItemsCreateInput = orderMedicines.map(med => ({
         medicineId: med.id,
         quantity: faker.number.int({ min: 1, max: 3 }),
-        price: med.price,
+        price: med.price, // Price at time of purchase
       }));
       const totalAmount = orderItemsCreateInput.reduce((sum, item) => sum + item.price * item.quantity, 0);
       const randomStatusValues = Object.values(OrderStatus);
       const randomStatus = randomStatusValues[Math.floor(Math.random() * randomStatusValues.length)];
 
-      const order = await prisma.order.create({
+      await prisma.order.create({
         data: {
           userId: user.id,
           orderDate: faker.date.past({ years: 1 }),
@@ -184,10 +202,10 @@ async function main() {
           items: { create: orderItemsCreateInput },
         },
       });
-      console.log(`Created order ${order.id} for user ${user.email} with ${orderItemsCreateInput.length} item(s).`);
+      // console.log(`Created general order for user ${user.email} with ${orderItemsCreateInput.length} item(s).`);
     }
   }
-  console.log('Orders and order items seeded.');
+  console.log('General orders and order items seeded.');
 
   // Seed Consultations and Prescriptions
   console.log('Seeding consultations and prescriptions...');
@@ -202,7 +220,7 @@ async function main() {
         data: {
           userId: user.id,
           doctorId: doctor.id,
-          scheduledTime: faker.date.between({ from: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), to: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }), // +/- 30 days
+          scheduledTime: faker.date.between({ from: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000), to: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000) }), // +/- varied range
           status: randomConsultationStatus,
           notes: randomConsultationStatus === 'Completed' ? faker.lorem.sentence() : undefined,
         },
@@ -210,7 +228,11 @@ async function main() {
       console.log(`Created consultation ${consultation.id} for user ${user.email} with Dr. ${doctor.name}.`);
 
       // Create a prescription for some completed consultations
-      if (consultation.status === 'Completed' && Math.random() < 0.7) { // 70% chance of prescription if completed
+      // Ensure enough prescriptions are made for the doctor activity report
+      const shouldCreatePrescription = consultation.status === 'Completed' && 
+                                       (doctor.name.includes(createdDoctors[0].name.split(' ')[1]) ? Math.random() < 0.9 : Math.random() < 0.6); // Doctor 0 prescribes more
+
+      if (shouldCreatePrescription) {
         const numPrescriptionItems = faker.number.int({ min: 1, max: 3 });
         const prescriptionMedicines = getRandomMedicines(numPrescriptionItems, createdMedicines);
         if (prescriptionMedicines.length === 0) continue;
@@ -219,11 +241,11 @@ async function main() {
           medicineId: med.id,
           dosage: `Take ${faker.number.int({ min: 1, max: 2 })} unit(s) ${faker.number.int({ min: 1, max: 3 })} times a day.`,
           duration: `${faker.number.int({ min: 3, max: 14 })} days`,
-          quantity: faker.number.int({ min: 1, max: 3 }) * (med.name.includes('Tablet') || med.name.includes('Capsule') ? 10 : 1), // Adjust quantity based on type
+          quantity: faker.number.int({ min: 1, max: 3 }) * (med.name.includes('Tablet') || med.name.includes('Capsule') ? 10 : (med.name.includes('Syrup') ? 1 : 5)),
           notes: Math.random() < 0.3 ? faker.lorem.sentence() : undefined,
         }));
 
-        await prisma.prescription.create({
+        const prescription = await prisma.prescription.create({
           data: {
             consultationId: consultation.id,
             doctorId: doctor.id,
@@ -235,7 +257,36 @@ async function main() {
             },
           },
         });
-        console.log(`Created prescription for consultation ${consultation.id}.`);
+        console.log(`Created prescription ${prescription.id} for consultation ${consultation.id}.`);
+
+        // Chance to create an order from this prescription
+        if (Math.random() < 0.7) { // 70% chance the user orders the prescription
+            const orderTotalAmount = prescriptionMedicines.reduce((sum, med, index) => sum + (med.price * prescriptionItemsCreateInput[index].quantity), 0);
+            await prisma.order.create({
+                data: {
+                    userId: user.id,
+                    prescriptionId: prescription.id, // Link order to prescription
+                    orderDate: faker.date.between({ from: consultation.scheduledTime, to: new Date(new Date(consultation.scheduledTime).getTime() + 7 * 24 * 60 * 60 * 1000) }), // Order within a week of prescription
+                    status: faker.helpers.arrayElement([OrderStatus.Pending, OrderStatus.Shipped, OrderStatus.Delivered]),
+                    totalAmount: parseFloat(orderTotalAmount.toFixed(2)),
+                    shippingName: faker.person.fullName(),
+                    shippingPhone: faker.phone.number('##########'),
+                    shippingEmail: user.email,
+                    shippingAddress: faker.location.streetAddress(),
+                    shippingCity: faker.location.city(),
+                    shippingState: faker.location.state({ abbreviated: true }),
+                    shippingPinCode: faker.location.zipCode('######'),
+                    items: {
+                        create: prescriptionItemsCreateInput.map(pItem => ({
+                            medicineId: pItem.medicineId,
+                            quantity: pItem.quantity,
+                            price: createdMedicines.find(m => m.id === pItem.medicineId)!.price,
+                        })),
+                    },
+                },
+            });
+            console.log(`Created order from prescription ${prescription.id} for user ${user.email}.`);
+        }
       }
     }
   }
@@ -252,4 +303,3 @@ main()
     await prisma.$disconnect();
   });
 
-    
