@@ -25,7 +25,7 @@ export interface ShippingDetails {
 
 export interface Order {
   id: string;
-  userId?: string | null; // Nullable if guest orders are allowed
+  userId?: string | null;
   items: CartItem[];
   shippingDetails: ShippingDetails;
   totalAmount: number;
@@ -34,23 +34,34 @@ export interface Order {
   prescriptionId?: string | null;
 }
 
-// --- New Types for Insights ---
+// --- Types for Insights ---
 export interface BestSellingMedicineReportItem {
   medicineId: string;
   name: string;
   manufacturer: string;
   totalQuantitySold: number;
-  imageUrl?: string; // Optional, for display
+  imageUrl?: string;
 }
 
 export interface ProductAffinityReportItem {
   medicineId: string;
   name: string;
   coPurchaseCount: number;
-  imageUrl?: string; // Optional, for display
+  imageUrl?: string;
 }
 
-// --- New Types for Doctor Consultation Flow ---
+export interface DoctorActivityReportItem {
+  doctorId: string;
+  doctorName: string;
+  doctorSpecialty: string;
+  totalConsultations: number;
+  completedConsultations: number;
+  prescriptionsWritten: number;
+  prescriptionRate: number; // Percentage
+}
+
+
+// --- Types for Doctor Consultation Flow ---
 export interface Doctor {
   id: string;
   name: string;
@@ -63,9 +74,9 @@ export type ConsultationStatus = 'Scheduled' | 'Completed' | 'CancelledByPatient
 export interface Consultation {
   id: string;
   userId: string;
-  user?: { email: string; id: string }; // Basic user info
+  user?: { email: string; id: string };
   doctorId: string;
-  doctor: Doctor; // Full doctor info
+  doctor: Doctor;
   scheduledTime: string; // ISO string date
   status: ConsultationStatus;
   notes?: string;
@@ -77,7 +88,7 @@ export interface Consultation {
 export interface PrescriptionItemDetails extends Medicine {
   dosage: string;
   duration: string;
-  quantityPrescribed: number; // How many units are prescribed
+  quantityPrescribed: number;
   notes?: string;
 }
 
@@ -86,10 +97,11 @@ export interface Prescription {
   id: string;
   consultationId: string;
   doctorId: string;
-  doctorName: string; // Denormalized for easier display
+  doctorName: string;
   userId: string;
-  patientEmail: string; // Denormalized for easier display
+  patientEmail: string;
   issueDate: string; // ISO string date
   notes?: string;
   items: PrescriptionItemDetails[];
 }
+

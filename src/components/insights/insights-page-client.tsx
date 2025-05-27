@@ -7,25 +7,38 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from '@/components/ui/button';
-import { Loader2, TrendingUp, Aperture, PackageSearch } from 'lucide-react';
+import { Loader2, TrendingUp, Aperture, PackageSearch, UserCog } from 'lucide-react'; // Added UserCog
 import { toast } from '@/hooks/use-toast';
-import { getAllMedicinesAction, getBestSellingMedicinesAction, getProductAffinityAction } from '@/lib/actions';
-import type { Medicine, BestSellingMedicineReportItem, ProductAffinityReportItem } from '@/types';
+import {
+  getAllMedicinesAction,
+  getBestSellingMedicinesAction,
+  getProductAffinityAction,
+  getDoctorActivityReportAction, // New action
+} from '@/lib/actions';
+import type {
+  Medicine,
+  BestSellingMedicineReportItem,
+  ProductAffinityReportItem,
+  DoctorActivityReportItem, // New type
+} from '@/types';
 import Image from 'next/image';
 
 export function InsightsPageClient() {
   const [activeTab, setActiveTab] = useState("best-sellers");
   const [bestSellers, setBestSellers] = useState<BestSellingMedicineReportItem[]>([]);
   const [affinityResults, setAffinityResults] = useState<ProductAffinityReportItem[]>([]);
+  const [doctorActivity, setDoctorActivity] = useState<DoctorActivityReportItem[]>([]); // New state
   const [allMedicines, setAllMedicines] = useState<Medicine[]>([]);
   const [selectedMedicineForAffinity, setSelectedMedicineForAffinity] = useState<string>("");
+
   const [isLoadingBestSellers, setIsLoadingBestSellers] = useState(false);
   const [isLoadingAffinity, setIsLoadingAffinity] = useState(false);
   const [isLoadingAllMedicines, setIsLoadingAllMedicines] = useState(false);
+  const [isLoadingDoctorActivity, setIsLoadingDoctorActivity] = useState(false); // New loading state
 
   const fetchBestSellers = useCallback(async () => {
     setIsLoadingBestSellers(true);
-    const result = await getBestSellingMedicinesAction(10); // Top 10
+    const result = await getBestSellingMedicinesAction(10);
     if (result.success && result.data) {
       setBestSellers(result.data);
     } else {
@@ -48,8 +61,8 @@ export function InsightsPageClient() {
   const fetchProductAffinity = useCallback(async () => {
     if (!selectedMedicineForAffinity) return;
     setIsLoadingAffinity(true);
-    setAffinityResults([]); // Clear previous results
-    const result = await getProductAffinityAction(selectedMedicineForAffinity, 5); // Top 5
+    setAffinityResults([]);
+    const result = await getProductAffinityAction(selectedMedicineForAffinity, 5);
     if (result.success && result.data) {
       setAffinityResults(result.data);
     } else {
@@ -58,6 +71,17 @@ export function InsightsPageClient() {
     setIsLoadingAffinity(false);
   }, [selectedMedicineForAffinity]);
 
+  const fetchDoctorActivity = useCallback(async () => {
+    setIsLoadingDoctorActivity(true);
+    const result = await getDoctorActivityReportAction();
+    if (result.success && result.data) {
+      setDoctorActivity(result.data);
+    } else {
+      toast({ title: "Error", description: result.error || "Could not fetch doctor activity.", variant: "destructive" });
+    }
+    setIsLoadingDoctorActivity(false);
+  }, []);
+
   useEffect(() => {
     if (activeTab === "best-sellers") {
       fetchBestSellers();
@@ -65,11 +89,13 @@ export function InsightsPageClient() {
       if (allMedicines.length === 0) {
         fetchAllMedicines();
       }
-      if(selectedMedicineForAffinity) {
-         fetchProductAffinity();
+      if (selectedMedicineForAffinity) {
+        fetchProductAffinity();
       }
+    } else if (activeTab === "doctor-activity") { // New condition
+      fetchDoctorActivity();
     }
-  }, [activeTab, fetchBestSellers, fetchAllMedicines, fetchProductAffinity, selectedMedicineForAffinity, allMedicines.length]);
+  }, [activeTab, fetchBestSellers, fetchAllMedicines, fetchProductAffinity, fetchDoctorActivity, selectedMedicineForAffinity, allMedicines.length]);
 
   const handleAffinityMedicineChange = (value: string) => {
     setSelectedMedicineForAffinity(value);
@@ -79,12 +105,15 @@ export function InsightsPageClient() {
     <div className="space-y-8">
       <h1 className="text-3xl font-bold tracking-tight">MediQuick Insights</h1>
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-2 md:w-[400px]">
+        <TabsList className="grid w-full grid-cols-1 sm:grid-cols-3 md:w-auto md:max-w-[600px]">
           <TabsTrigger value="best-sellers">
             <TrendingUp className="mr-2 h-4 w-4" /> Best Sellers
           </TabsTrigger>
           <TabsTrigger value="product-affinity">
             <Aperture className="mr-2 h-4 w-4" /> Product Affinity
+          </TabsTrigger>
+          <TabsTrigger value="doctor-activity">
+            <UserCog className="mr-2 h-4 w-4" /> Doctor Activity
           </TabsTrigger>
         </TabsList>
 
@@ -193,6 +222,49 @@ export function InsightsPageClient() {
                     </TableBody>
                   </Table>
                 </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="doctor-activity">
+          <Card className="shadow-lg">
+            <CardHeader>
+              <CardTitle className="text-xl">Doctor Activity &amp; Performance</CardTitle>
+              <CardDescription>Overview of doctor consultations and prescription rates.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoadingDoctorActivity ? (
+                <div className="flex justify-center items-center py-10">
+                  <Loader2 className="h-10 w-10 animate-spin text-primary" />
+                </div>
+              ) : doctorActivity.length > 0 ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Doctor Name</TableHead>
+                      <TableHead>Specialty</TableHead>
+                      <TableHead className="text-right">Total Consultations</TableHead>
+                      <TableHead className="text-right">Completed Consultations</TableHead>
+                      <TableHead className="text-right">Prescriptions Written</TableHead>
+                      <TableHead className="text-right">Prescription Rate (%)</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {doctorActivity.map((doc) => (
+                      <TableRow key={doc.doctorId}>
+                        <TableCell className="font-medium">{doc.doctorName}</TableCell>
+                        <TableCell>{doc.doctorSpecialty}</TableCell>
+                        <TableCell className="text-right">{doc.totalConsultations}</TableCell>
+                        <TableCell className="text-right">{doc.completedConsultations}</TableCell>
+                        <TableCell className="text-right">{doc.prescriptionsWritten}</TableCell>
+                        <TableCell className="text-right font-semibold">{doc.prescriptionRate}%</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                 <p className="text-center text-muted-foreground py-10">No doctor activity data available.</p>
               )}
             </CardContent>
           </Card>

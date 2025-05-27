@@ -10,7 +10,8 @@ import type {
   Doctor as AppDoctorType,
   Consultation as AppConsultationType,
   ConsultationStatus as AppConsultationStatus,
-  Prescription as AppPrescriptionType
+  Prescription as AppPrescriptionType,
+  DoctorActivityReportItem,
 } from "@/types";
 import type { User } from "@prisma/client";
 import { z } from "zod";
@@ -21,15 +22,16 @@ import {
   getOrderHistory as getOrderHistoryFromDb,
   getBestSellingMedicines as getBestSellingMedicinesFromDb,
   getProductAffinity as getProductAffinityFromDb,
-  getMedicines as getAllMedicinesFromDb,
+  getMedicines as getAllMedicinesFromDb, // Renamed for clarity, or use specific name
   getAllDoctors as getAllDoctorsFromDb,
   scheduleConsultationInDb,
-  UserNotFoundError,
+  UserNotFoundError, // Ensure this is exported from data.ts
   getUserConsultations as getUserConsultationsFromDb,
   getConsultationById as getConsultationByIdFromDb,
   updateConsultationStatusInDb,
   createPrescriptionInDb,
   getPrescriptionById as getPrescriptionByIdFromDb,
+  getDoctorActivityReport as getDoctorActivityReportFromDb,
 } from "./data";
 import { healthChecker as callHealthCheckerAI } from "@/ai/flows/health-checker";
 
@@ -173,13 +175,24 @@ export async function getProductAffinityAction(targetMedicineId: string, limit?:
 
 export async function getAllMedicinesAction(): Promise<{ success: boolean; data?: Medicine[]; error?: string }> {
   try {
-    const data = await getAllMedicinesFromDb(); // Fetches all without search term
+    const data = await getAllMedicinesFromDb();
     return { success: true, data };
   } catch (error) {
     console.error("Error fetching all medicines:", error);
     return { success: false, error: "Failed to fetch medicines list." };
   }
 }
+
+export async function getDoctorActivityReportAction(): Promise<{ success: boolean; data?: DoctorActivityReportItem[]; error?: string }> {
+  try {
+    const data = await getDoctorActivityReportFromDb();
+    return { success: true, data };
+  } catch (error) {
+    console.error("Error fetching doctor activity report:", error);
+    return { success: false, error: "Failed to fetch doctor activity report." };
+  }
+}
+
 
 // --- Doctor & Consultation Actions ---
 export async function fetchAllDoctorsAction(): Promise<{ success: boolean; doctors?: AppDoctorType[]; error?: string }> {
@@ -198,7 +211,7 @@ export async function scheduleConsultationAction(
 ): Promise<{ success: boolean; consultation?: AppConsultationType; error?: string }> {
   try {
     const consultation = await scheduleConsultationInDb(userId, doctorId, scheduledTime);
-    if (!consultation) {
+    if (!consultation) { // Should not happen if error is thrown from data layer
       return { success: false, error: "Failed to schedule consultation." };
     }
     return { success: true, consultation };
@@ -258,7 +271,6 @@ export async function createPrescriptionAction(
   generalNotes?: string
 ): Promise<{ success: boolean; prescription?: AppPrescriptionType; error?: string }> {
   try {
-    // Basic validation for items (more complex validation can be added with Zod if needed)
     if (!items || items.length === 0) {
       return { success: false, error: "At least one medicine must be prescribed." };
     }
@@ -288,5 +300,3 @@ export async function fetchPrescriptionDetailsAction(prescriptionId: string): Pr
         return { success: false, error: "Failed to fetch prescription details."};
     }
 }
-
-    
