@@ -9,6 +9,7 @@ import type {
   Medicine,
   Doctor as AppDoctorType,
   Consultation as AppConsultationType,
+  ConsultationStatus as AppConsultationStatus,
   Prescription as AppPrescriptionType
 } from "@/types";
 import type { User } from "@prisma/client";
@@ -23,8 +24,10 @@ import {
   getMedicines as getAllMedicinesFromDb,
   getAllDoctors as getAllDoctorsFromDb,
   scheduleConsultationInDb,
+  UserNotFoundError,
   getUserConsultations as getUserConsultationsFromDb,
   getConsultationById as getConsultationByIdFromDb,
+  updateConsultationStatusInDb,
   createPrescriptionInDb,
   getPrescriptionById as getPrescriptionByIdFromDb,
 } from "./data";
@@ -170,7 +173,7 @@ export async function getProductAffinityAction(targetMedicineId: string, limit?:
 
 export async function getAllMedicinesAction(): Promise<{ success: boolean; data?: Medicine[]; error?: string }> {
   try {
-    const data = await getAllMedicinesFromDb();
+    const data = await getAllMedicinesFromDb(); // Fetches all without search term
     return { success: true, data };
   } catch (error) {
     console.error("Error fetching all medicines:", error);
@@ -200,6 +203,10 @@ export async function scheduleConsultationAction(
     }
     return { success: true, consultation };
   } catch (error) {
+     if (error instanceof UserNotFoundError) {
+      return { success: false, error: "Login session error. Please log out and log in again to schedule." };
+    }
+    console.error("Scheduling Action Error:", error);
     return { success: false, error: "An error occurred while scheduling consultation." };
   }
 }
@@ -223,6 +230,25 @@ export async function fetchConsultationDetailsAction(consultationId: string): Pr
     }
 }
 
+export async function updateConsultationStatusAction(
+  consultationId: string,
+  newStatus: AppConsultationStatus
+): Promise<{ success: boolean; consultation?: AppConsultationType; error?: string }> {
+  if (!consultationId || !newStatus) {
+    return { success: false, error: "Consultation ID and new status are required." };
+  }
+  try {
+    const updatedConsultation = await updateConsultationStatusInDb(consultationId, newStatus);
+    if (!updatedConsultation) {
+      return { success: false, error: `Failed to update consultation ${consultationId}. Consultation not found or update failed.` };
+    }
+    return { success: true, consultation: updatedConsultation };
+  } catch (error) {
+    console.error(`Error updating consultation status for ${consultationId}:`, error);
+    return { success: false, error: "An unexpected error occurred while updating consultation status." };
+  }
+}
+
 
 export async function createPrescriptionAction(
   consultationId: string,
@@ -232,12 +258,23 @@ export async function createPrescriptionAction(
   generalNotes?: string
 ): Promise<{ success: boolean; prescription?: AppPrescriptionType; error?: string }> {
   try {
+    // Basic validation for items (more complex validation can be added with Zod if needed)
+    if (!items || items.length === 0) {
+      return { success: false, error: "At least one medicine must be prescribed." };
+    }
+    for (const item of items) {
+      if (!item.medicineId || !item.dosage || !item.duration || item.quantity < 1) {
+        return { success: false, error: "Invalid prescription item details provided." };
+      }
+    }
+
     const prescription = await createPrescriptionInDb(consultationId, doctorId, userId, items, generalNotes);
     if (!prescription) {
       return { success: false, error: "Failed to create prescription." };
     }
     return { success: true, prescription };
   } catch (error) {
+    console.error("Create Prescription Action Error:", error);
     return { success: false, error: "An error occurred while creating prescription." };
   }
 }
@@ -251,3 +288,5 @@ export async function fetchPrescriptionDetailsAction(prescriptionId: string): Pr
         return { success: false, error: "Failed to fetch prescription details."};
     }
 }
+
+    

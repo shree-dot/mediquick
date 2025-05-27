@@ -1,35 +1,65 @@
 
 "use client";
 
-import type { Consultation } from "@/types";
+import type { Consultation, ConsultationStatus as AppConsultationStatus } from "@/types";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CalendarDays, Clock, User, Stethoscope, Edit3, FileText } from "lucide-react";
+import { CalendarDays, Clock, Stethoscope, Edit3, FileText, Pencil } from "lucide-react";
 import Link from "next/link";
 import { format } from "date-fns";
 import React from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { toast } from '@/hooks/use-toast';
+import { updateConsultationStatusAction } from '@/lib/actions';
 
 interface ConsultationListProps {
   initialConsultations: Consultation[];
-  // We might add functionality to refetch or update status later
 }
 
 export function ConsultationList({ initialConsultations }: ConsultationListProps) {
-  const [consultations, setConsultations] = React.useState(initialConsultations);
+  const [consultations, setConsultations] = React.useState<Consultation[]>(initialConsultations);
+  const [isLoadingStatusUpdate, setIsLoadingStatusUpdate] = React.useState<string | null>(null); // Store ID of consultation being updated
 
-  // This is a placeholder if we want to update status dynamically later without full page reload.
-  // For now, the seed script and revalidation on the page handle status updates on reload.
+  const handleStatusUpdate = async (consultationId: string, newStatus: AppConsultationStatus) => {
+    const originalConsultation = consultations.find(c => c.id === consultationId);
+    if (!originalConsultation || originalConsultation.status === newStatus) return;
+
+    setIsLoadingStatusUpdate(consultationId);
+
+    const result = await updateConsultationStatusAction(consultationId, newStatus);
+
+    if (result.success && result.consultation) {
+      setConsultations(prevConsultations =>
+        prevConsultations.map(c => (c.id === consultationId ? result.consultation : c) as Consultation)
+          .sort((a,b) => new Date(b.scheduledTime).getTime() - new Date(a.scheduledTime).getTime())
+      );
+      toast({
+        title: "Status Updated",
+        description: `Consultation status changed to ${newStatus}.`,
+        variant: "default",
+      });
+    } else {
+      toast({
+        title: "Update Failed",
+        description: result.error || `Could not update status for consultation.`,
+        variant: "destructive",
+      });
+      // Optionally revert optimistic update or re-fetch data if using optimistic updates
+    }
+    setIsLoadingStatusUpdate(null);
+  };
 
   const getStatusVariant = (status: Consultation['status']): "default" | "secondary" | "destructive" | "outline" => {
     switch (status) {
-      case 'Completed': return 'default'; // Greenish or primary
-      case 'Scheduled': return 'secondary'; // Bluish or neutral
+      case 'Completed': return 'default';
+      case 'Scheduled': return 'secondary';
       case 'CancelledByPatient':
-      case 'CancelledByDoctor': return 'destructive'; // Reddish
+      case 'CancelledByDoctor': return 'destructive';
       default: return 'outline';
     }
   };
+
   const statusColorClass = (status: Consultation['status']): string => {
     switch (status) {
       case 'Completed': return 'text-green-600 border-green-600';
@@ -40,6 +70,7 @@ export function ConsultationList({ initialConsultations }: ConsultationListProps
     }
   };
 
+  const availableStatuses: AppConsultationStatus[] = ['Scheduled', 'Completed', 'CancelledByPatient', 'CancelledByDoctor'];
 
   if (!consultations || consultations.length === 0) {
     return <p className="text-center text-muted-foreground">You have no consultations scheduled or past.</p>;
@@ -52,13 +83,15 @@ export function ConsultationList({ initialConsultations }: ConsultationListProps
           <CardHeader className="flex flex-col sm:flex-row justify-between items-start gap-2">
             <div>
               <CardTitle className="text-xl mb-1">Consultation with {consultation.doctor.name}</CardTitle>
-              <CardDescription className="text-sm text-muted-foreground">
-                Specialty: {consultation.doctor.specialty}
+              <CardDescription className="text-sm text-muted-foreground flex items-center">
+                <Stethoscope className="mr-1.5 h-4 w-4 text-primary" /> {consultation.doctor.specialty}
               </CardDescription>
             </div>
-            <Badge variant={getStatusVariant(consultation.status)} className={`font-semibold ${statusColorClass(consultation.status)}`}>
-              {consultation.status.replace(/([A-Z])/g, ' $1').trim()} {/* Add space before caps */}
-            </Badge>
+            <div className="flex items-center gap-2">
+                 <Badge variant={getStatusVariant(consultation.status)} className={`font-semibold ${statusColorClass(consultation.status)}`}>
+                    {consultation.status.replace(/([A-Z])/g, ' $1').trim()}
+                </Badge>
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex items-center text-sm">
@@ -76,35 +109,56 @@ export function ConsultationList({ initialConsultations }: ConsultationListProps
               </div>
             )}
           </CardContent>
-          <CardFooter className="flex flex-col sm:flex-row justify-end items-center gap-2 pt-4 border-t">
-            {/* For Doctor role (not implemented yet) */}
-            {/* <Button variant="outline" size="sm" asChild><Link href={`/consultations/${consultation.id}/manage`}>Manage</Link></Button> */}
-            
-            {consultation.status === 'Scheduled' && (
-                 <p className="text-xs text-muted-foreground mr-auto">Awaiting consultation.</p>
-                 // Could add a "Cancel" button here for the user
-            )}
+          <CardFooter className="flex flex-col sm:flex-row justify-between items-center gap-3 pt-4 border-t">
+            <div className="flex items-center gap-2 text-sm">
+              <Pencil className="h-4 w-4 text-muted-foreground" />
+              <span>Status:</span>
+              <Select
+                value={consultation.status}
+                onValueChange={(newStatus) => handleStatusUpdate(consultation.id, newStatus as AppConsultationStatus)}
+                disabled={isLoadingStatusUpdate === consultation.id}
+              >
+                <SelectTrigger className="w-[180px] h-9 text-xs" aria-label={`Update status for consultation with ${consultation.doctor.name}`}>
+                  <SelectValue placeholder="Update status" />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableStatuses.map(status => (
+                    <SelectItem key={status} value={status} className="text-xs">
+                      {status.replace(/([A-Z])/g, ' $1').trim()}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+               {isLoadingStatusUpdate === consultation.id && <span className="text-xs text-muted-foreground">Updating...</span>}
+            </div>
 
-            {consultation.status === 'Completed' && !consultation.prescriptionId && (
-              <Button variant="outline" size="sm" asChild className="bg-blue-500 hover:bg-blue-600 text-white">
-                <Link href={`/consultations/${consultation.id}/prescription`}>
-                  <Edit3 className="mr-2 h-4 w-4" /> Write Prescription (Doctor View)
-                </Link>
-              </Button>
-            )}
-            {consultation.status === 'Completed' && consultation.prescriptionId && (
-              <Button variant="default" size="sm" asChild>
-                <Link href={`/prescriptions/${consultation.prescriptionId}`}>
-                  <FileText className="mr-2 h-4 w-4" /> View Prescription
-                </Link>
-              </Button>
-            )}
-             {consultation.status !== 'Completed' && consultation.status !== 'Scheduled' && (
-                 <p className="text-xs text-destructive mr-auto">This consultation was cancelled.</p>
-            )}
+            <div className="flex gap-2">
+              {consultation.status === 'Completed' ? (
+                consultation.prescriptionId ? (
+                  <Button variant="default" size="sm" asChild>
+                    <Link href={`/prescriptions/${consultation.prescriptionId}`}>
+                      <FileText className="mr-2 h-4 w-4" /> View Prescription
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" asChild className="bg-primary hover:bg-primary/90 text-primary-foreground">
+                    <Link href={`/consultations/${consultation.id}/prescription`}>
+                      <Edit3 className="mr-2 h-4 w-4" /> Write Prescription
+                    </Link>
+                  </Button>
+                )
+              ) : consultation.status === 'Scheduled' ? (
+                <p className="text-xs text-muted-foreground">Awaiting consultation.</p>
+              ) : (
+                <p className="text-xs text-destructive">This consultation was cancelled.</p>
+              )}
+            </div>
           </CardFooter>
         </Card>
       ))}
     </div>
   );
 }
+
+
+    
