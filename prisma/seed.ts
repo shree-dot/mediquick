@@ -6,13 +6,11 @@ import { faker } from '@faker-js/faker'; // Ensure this is installed: npm instal
 const prisma = new PrismaClient();
 
 const USER_COUNT = 10;
-const DOCTOR_COUNT = 5;
+const DOCTOR_COUNT = 5; // Should match the number of rates in doctorPrescriptionRates
 const ORDERS_PER_USER_MIN = 2;
 const ORDERS_PER_USER_MAX = 7;
 const ITEMS_PER_ORDER_MIN = 1;
 const ITEMS_PER_ORDER_MAX = 4;
-const CONSULTATIONS_PER_USER_MIN = 0;
-const CONSULTATIONS_PER_USER_MAX = 3;
 
 
 const medicinesData = [
@@ -110,6 +108,10 @@ const medicinesData = [
 
 const doctorSpecialties = ["General Physician", "Cardiologist", "Pediatrician", "Dermatologist", "Neurologist", "Endocrinologist"];
 
+// Define target prescription rates for each doctor (index-based)
+// Ensure this array has a length equal to DOCTOR_COUNT
+const doctorPrescriptionTargetRates = [0.65, 0.80, 0.50, 0.90, 0.55]; 
+
 function getRandomMedicines(count: number, availableMedicines: typeof medicinesData) {
   const shuffled = [...availableMedicines].sort(() => 0.5 - Math.random());
   return shuffled.slice(0, count);
@@ -168,7 +170,7 @@ async function main() {
   }
   console.log('Users seeded.');
 
-  // Seed Orders (general, not linked to prescriptions initially)
+  // Seed General Orders (not linked to prescriptions initially)
   console.log('Seeding general orders and order items...');
   for (const user of createdUsers) {
     const numOrders = faker.number.int({ min: ORDERS_PER_USER_MIN, max: ORDERS_PER_USER_MAX });
@@ -202,36 +204,47 @@ async function main() {
           items: { create: orderItemsCreateInput },
         },
       });
-      // console.log(`Created general order for user ${user.email} with ${orderItemsCreateInput.length} item(s).`);
     }
   }
   console.log('General orders and order items seeded.');
 
-  // Seed Consultations and Prescriptions
-  console.log('Seeding consultations and prescriptions...');
-  for (const user of createdUsers) {
-    const numConsultations = faker.number.int({ min: CONSULTATIONS_PER_USER_MIN, max: CONSULTATIONS_PER_USER_MAX });
-    for (let i = 0; i < numConsultations; i++) {
-      // Make Dr. 0 (first doctor) more active for Doctor Activity Report
-      const doctor = (i % 3 === 0 && createdDoctors.length > 0) ? createdDoctors[0] : faker.helpers.arrayElement(createdDoctors);
-      const consultationStatusValues = Object.values(ConsultationStatus);
-      const randomConsultationStatus = consultationStatusValues[Math.floor(Math.random() * consultationStatusValues.length)];
+  // Seed Consultations and Prescriptions with better distribution
+  console.log('Seeding consultations and prescriptions for better reporting...');
+  const consultationsPerDoctorGoal = Math.floor((USER_COUNT * 2.5) / DOCTOR_COUNT); // Aim for ~2.5 consultations per user, distributed
 
+  for (let doctorIndex = 0; doctorIndex < createdDoctors.length; doctorIndex++) {
+    const doctor = createdDoctors[doctorIndex];
+    let completedConsultationsForThisDoctor = 0;
+
+    for (let i = 0; i < consultationsPerDoctorGoal; i++) {
+      const user = createdUsers[Math.floor(Math.random() * createdUsers.length)]; // Random user for this consultation
+      
+      // More controlled status distribution per doctor
+      let consultationStatus: ConsultationStatus;
+      // Aim for ~70-80% completed, rest scheduled/cancelled
+      if (i < Math.floor(consultationsPerDoctorGoal * 0.75) ) { 
+        consultationStatus = ConsultationStatus.Completed;
+        completedConsultationsForThisDoctor++;
+      } else if (i < Math.floor(consultationsPerDoctorGoal * 0.9)) {
+        consultationStatus = ConsultationStatus.Scheduled;
+      } else {
+        consultationStatus = faker.helpers.arrayElement([ConsultationStatus.CancelledByDoctor, ConsultationStatus.CancelledByPatient]);
+      }
+      
       const consultation = await prisma.consultation.create({
         data: {
           userId: user.id,
           doctorId: doctor.id,
-          scheduledTime: faker.date.between({ from: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000), to: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000) }), // +/- varied range
-          status: randomConsultationStatus,
-          notes: randomConsultationStatus === 'Completed' ? faker.lorem.sentence() : undefined,
+          scheduledTime: faker.date.between({ from: new Date(Date.now() - 120 * 24 * 60 * 60 * 1000), to: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000) }),
+          status: consultationStatus,
+          notes: consultationStatus === 'Completed' ? faker.lorem.sentence() : undefined,
         },
       });
       console.log(`Created consultation ${consultation.id} for user ${user.email} with Dr. ${doctor.name}. Status: ${consultation.status}`);
 
-      // Create a prescription for some completed consultations
-      // Ensure enough prescriptions are made for the doctor activity report
-      const shouldCreatePrescription = consultation.status === 'Completed' && 
-                                       (doctor.id === createdDoctors[0].id ? Math.random() < 0.9 : Math.random() < 0.6); // Doctor 0 prescribes more
+      // Create prescription based on target rate for this doctor
+      const targetRate = doctorPrescriptionTargetRates[doctorIndex];
+      const shouldCreatePrescription = consultation.status === 'Completed' && Math.random() < targetRate;
 
       if (shouldCreatePrescription) {
         const numPrescriptionItems = faker.number.int({ min: 1, max: 3 });
@@ -242,7 +255,7 @@ async function main() {
           medicineId: med.id,
           dosage: `Take ${faker.number.int({ min: 1, max: 2 })} unit(s) ${faker.number.int({ min: 1, max: 3 })} times a day.`,
           duration: `${faker.number.int({ min: 3, max: 14 })} days`,
-          quantity: faker.number.int({ min: 1, max: 3 }) * (med.name.includes('Tablet') || med.name.includes('Capsule') ? 10 : (med.name.includes('Syrup') ? 1 : 5)), // More realistic quantity
+          quantity: faker.number.int({ min: 1, max: 3 }) * (med.name.includes('Tablet') || med.name.includes('Capsule') ? 10 : (med.name.includes('Syrup') ? 1 : 5)),
           notes: Math.random() < 0.3 ? faker.lorem.sentence() : undefined,
         }));
 
@@ -251,23 +264,21 @@ async function main() {
             consultationId: consultation.id,
             doctorId: doctor.id,
             userId: user.id,
-            issueDate: consultation.scheduledTime, // or a bit after
+            issueDate: consultation.scheduledTime,
             notes: Math.random() < 0.5 ? faker.lorem.paragraph() : undefined,
-            items: {
-              create: prescriptionItemsCreateInput,
-            },
+            items: { create: prescriptionItemsCreateInput },
           },
         });
-        console.log(`Created prescription ${prescription.id} for consultation ${consultation.id}.`);
+        console.log(`Created prescription ${prescription.id} for Dr. ${doctor.name}'s consultation ${consultation.id}.`);
 
         // Chance to create an order from this prescription
-        if (Math.random() < 0.7) { // 70% chance the user orders the prescription
+        if (Math.random() < 0.75) { // 75% chance
             const orderTotalAmount = prescriptionMedicines.reduce((sum, med, index) => sum + (med.price * prescriptionItemsCreateInput[index].quantity), 0);
             await prisma.order.create({
                 data: {
                     userId: user.id,
-                    prescriptionId: prescription.id, // Link order to prescription
-                    orderDate: faker.date.between({ from: consultation.scheduledTime, to: new Date(new Date(consultation.scheduledTime).getTime() + 7 * 24 * 60 * 60 * 1000) }), // Order within a week of prescription
+                    prescriptionId: prescription.id,
+                    orderDate: faker.date.between({ from: consultation.scheduledTime, to: new Date(new Date(consultation.scheduledTime).getTime() + 7 * 24 * 60 * 60 * 1000) }),
                     status: faker.helpers.arrayElement([OrderStatus.Pending, OrderStatus.Shipped, OrderStatus.Delivered]),
                     totalAmount: parseFloat(orderTotalAmount.toFixed(2)),
                     shippingName: faker.person.fullName(),
@@ -277,14 +288,14 @@ async function main() {
                     shippingCity: faker.location.city(),
                     shippingState: faker.location.state({ abbreviated: true }),
                     shippingPinCode: faker.location.zipCode('######'),
-                    items: { // Create OrderItems based on PrescriptionItems
+                    items: {
                         create: prescriptionItemsCreateInput.map(pItem => {
                             const medDetails = createdMedicines.find(m => m.id === pItem.medicineId);
                             if (!medDetails) throw new Error(`Medicine details not found for ID: ${pItem.medicineId}`);
                             return {
                                 medicineId: pItem.medicineId,
                                 quantity: pItem.quantity,
-                                price: medDetails.price, // Price at time of purchase
+                                price: medDetails.price,
                             };
                         }),
                     },
@@ -294,8 +305,9 @@ async function main() {
         }
       }
     }
+    console.log(`Dr. ${doctor.name} had ${completedConsultationsForThisDoctor} completed consultations out of ${consultationsPerDoctorGoal} total created for them.`);
   }
-  console.log('Consultations and prescriptions seeded.');
+  console.log('Consultations and prescriptions seeded with varied rates.');
   console.log(`Seeding finished.`);
 }
 
@@ -307,3 +319,4 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
+
