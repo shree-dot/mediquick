@@ -136,7 +136,7 @@ async function main() {
   for (const medData of medicinesData) {
     const medicine = await prisma.medicine.create({ data: medData });
     createdMedicines.push(medicine);
-    console.log(`Created medicine: ${medicine.name}`);
+    console.log(`Created medicine: ${medicine.name} (ID: ${medicine.id})`);
   }
   console.log('Medicines seeded.');
 
@@ -212,7 +212,8 @@ async function main() {
   for (const user of createdUsers) {
     const numConsultations = faker.number.int({ min: CONSULTATIONS_PER_USER_MIN, max: CONSULTATIONS_PER_USER_MAX });
     for (let i = 0; i < numConsultations; i++) {
-      const doctor = faker.helpers.arrayElement(createdDoctors);
+      // Make Dr. 0 (first doctor) more active for Doctor Activity Report
+      const doctor = (i % 3 === 0 && createdDoctors.length > 0) ? createdDoctors[0] : faker.helpers.arrayElement(createdDoctors);
       const consultationStatusValues = Object.values(ConsultationStatus);
       const randomConsultationStatus = consultationStatusValues[Math.floor(Math.random() * consultationStatusValues.length)];
 
@@ -225,12 +226,12 @@ async function main() {
           notes: randomConsultationStatus === 'Completed' ? faker.lorem.sentence() : undefined,
         },
       });
-      console.log(`Created consultation ${consultation.id} for user ${user.email} with Dr. ${doctor.name}.`);
+      console.log(`Created consultation ${consultation.id} for user ${user.email} with Dr. ${doctor.name}. Status: ${consultation.status}`);
 
       // Create a prescription for some completed consultations
       // Ensure enough prescriptions are made for the doctor activity report
       const shouldCreatePrescription = consultation.status === 'Completed' && 
-                                       (doctor.name.includes(createdDoctors[0].name.split(' ')[1]) ? Math.random() < 0.9 : Math.random() < 0.6); // Doctor 0 prescribes more
+                                       (doctor.id === createdDoctors[0].id ? Math.random() < 0.9 : Math.random() < 0.6); // Doctor 0 prescribes more
 
       if (shouldCreatePrescription) {
         const numPrescriptionItems = faker.number.int({ min: 1, max: 3 });
@@ -241,7 +242,7 @@ async function main() {
           medicineId: med.id,
           dosage: `Take ${faker.number.int({ min: 1, max: 2 })} unit(s) ${faker.number.int({ min: 1, max: 3 })} times a day.`,
           duration: `${faker.number.int({ min: 3, max: 14 })} days`,
-          quantity: faker.number.int({ min: 1, max: 3 }) * (med.name.includes('Tablet') || med.name.includes('Capsule') ? 10 : (med.name.includes('Syrup') ? 1 : 5)),
+          quantity: faker.number.int({ min: 1, max: 3 }) * (med.name.includes('Tablet') || med.name.includes('Capsule') ? 10 : (med.name.includes('Syrup') ? 1 : 5)), // More realistic quantity
           notes: Math.random() < 0.3 ? faker.lorem.sentence() : undefined,
         }));
 
@@ -276,12 +277,16 @@ async function main() {
                     shippingCity: faker.location.city(),
                     shippingState: faker.location.state({ abbreviated: true }),
                     shippingPinCode: faker.location.zipCode('######'),
-                    items: {
-                        create: prescriptionItemsCreateInput.map(pItem => ({
-                            medicineId: pItem.medicineId,
-                            quantity: pItem.quantity,
-                            price: createdMedicines.find(m => m.id === pItem.medicineId)!.price,
-                        })),
+                    items: { // Create OrderItems based on PrescriptionItems
+                        create: prescriptionItemsCreateInput.map(pItem => {
+                            const medDetails = createdMedicines.find(m => m.id === pItem.medicineId);
+                            if (!medDetails) throw new Error(`Medicine details not found for ID: ${pItem.medicineId}`);
+                            return {
+                                medicineId: pItem.medicineId,
+                                quantity: pItem.quantity,
+                                price: medDetails.price, // Price at time of purchase
+                            };
+                        }),
                     },
                 },
             });
@@ -302,4 +307,3 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
-
